@@ -1,7 +1,9 @@
 <script>
   // "Needs you": one decision at a time. Only notes waiting on the owner show (attention.js): an agent's question
   // (notes.ask, with one-key options) or work in progress with an open PR. Done, reply, snooze, open; Z undoes the last
-  // one. Keyboard-first on desktop; on phones the buttons sit at thumb height and a sideways swipe steps between cards.
+  // one. Keyboard-first on desktop; on phones the buttons stay along the bottom of the screen while the card scrolls
+  // above them, and a sideways swipe steps between cards. The card is never wider than the screen: its column cannot
+  // grow past it (COLUMN), and long words, addresses and pull request titles wrap or are cut short (WRAP).
   // The card slides with transform and opacity only, in a fixed box, so nothing around it moves.
   import { fly, fade, slide } from 'svelte/transition';
   import { backOut, cubicIn } from 'svelte/easing';
@@ -28,6 +30,11 @@
   const ACTION = `${ACTION_BASE} border-line bg-surface hover:border-line-strong hover:bg-surface-raised`;
   const PRIMARY = `${ACTION_BASE} border-accent bg-accent text-accent-ink hover:bg-accent-hover`;
   const KEY = 'hidden font-mono text-[0.625rem] text-ink-faint sm:inline';
+  // A grid column is as wide as its widest word unless told otherwise; this one is told to stay inside the page.
+  const COLUMN = 'relative grid flex-1 grid-cols-[minmax(0,1fr)]';
+  const WRAP = '[overflow-wrap:anywhere]';
+  // Phones: the actions hold the bottom of the screen, clear of the gesture bar. From sm up they sit under the card.
+  const ACTIONS = 'sticky bottom-0 z-10 -mx-2 flex flex-wrap gap-2 border-t border-line bg-app px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0';
   const CLOCK_MS = 60_000;
   const EVENTS_SHOWN = 3;
   const SWIPE_PX = 80;
@@ -145,36 +152,36 @@
       <span class="ml-auto hidden lg:inline">{TEXT.keys}</span>
     </div>
 
-    <div class="relative grid flex-1">
+    <div class={COLUMN}>
       {#if current}
         {#key current.note.id}
-          <article class="col-start-1 row-start-1 flex touch-pan-y flex-col gap-4 border border-line p-4 sm:p-6 tv:p-10 {TINT_BG[current.note.color] || TINT_BG.default}"
+          <article class="col-start-1 row-start-1 flex min-w-0 touch-pan-y flex-col gap-4 border border-line p-4 sm:p-6 tv:p-10 {TINT_BG[current.note.color] || TINT_BG.default}"
             style:translate="{swipe}px 0" onpointerdown={ondown} onpointermove={onmove} onpointerup={onup} onpointercancel={onup}
             in:fly={{ x: direction * SLIDE_PX, duration: 260, easing: backOut }} out:fade={CARD_OUT} aria-live="polite">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tv:text-base">
               <span class="inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono uppercase tracking-wide {current.reason === 'question' ? 'border-accent text-accent' : 'border-progress text-progress'}">
                 {#if current.reason === 'question'}{TEXT.question}{:else}<GitPullRequest class="size-3" />{TEXT.review}{/if}
               </span>
-              <span class="inline-flex items-center gap-1 font-semibold {DOT_TEXT[project?.color] || DOT_TEXT.default}"><Folder class="size-3" />{project?.name ?? TEXT.noProject}</span>
-              {#if current.note.assignee}<span class="font-mono text-ink-muted">{current.note.assignee}</span>{/if}
+              <span class="inline-flex min-w-0 max-w-full items-center gap-1 font-semibold {DOT_TEXT[project?.color] || DOT_TEXT.default}"><Folder class="size-3 shrink-0" /><span class="truncate">{project?.name ?? TEXT.noProject}</span></span>
+              {#if current.note.assignee}<span class="max-w-full truncate font-mono text-ink-muted">{current.note.assignee}</span>{/if}
               <span class="ml-auto font-mono text-ink-faint">{ago(current.note.updated_at)}</span>
             </div>
 
-            <h2 class="text-fluid-lg font-bold leading-tight tracking-tight">{current.note.title || 'Untitled'}</h2>
+            <h2 class="text-fluid-lg font-bold leading-tight tracking-tight {WRAP}">{current.note.title || 'Untitled'}</h2>
 
-            {#if current.question}<p class="whitespace-pre-wrap text-fluid-base text-ink">{current.question}</p>{/if}
+            {#if current.question}<p class="whitespace-pre-wrap text-fluid-base text-ink {WRAP}">{current.question}</p>{/if}
             {#if current.options.length}
               <div class="grid gap-px border border-line bg-line">
                 {#each current.options as option (option.key)}
                   <button class="spring press flex items-start gap-3 bg-surface px-3 py-2.5 text-left text-sm hover:bg-surface-raised tv:text-xl" aria-label={fill(TEXT.pick, { key: option.key })} onclick={() => reply(option.text)}>
-                    <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span>{option.text}
+                    <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span><span class="min-w-0 {WRAP}">{option.text}</span>
                   </button>
                 {/each}
               </div>
             {/if}
-            {#if current.note.status}<p class="border-l-2 border-progress pl-2 text-sm text-ink-muted">{current.note.status}</p>{/if}
+            {#if current.note.status}<p class="border-l-2 border-progress pl-2 text-sm text-ink-muted {WRAP}">{current.note.status}</p>{/if}
             {#each current.note.pull_requests.filter((/** @type {any} */ pr) => pr.state === 'open') as pr (pr.url)}
-              <a class="spring inline-flex items-center gap-1.5 self-start font-mono text-xs text-progress hover:underline tv:text-base" href={pr.url} target="_blank" rel="noopener noreferrer"><GitPullRequest class="size-3.5" />{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</a>
+              <a class="spring inline-flex max-w-full items-center gap-1.5 self-start font-mono text-xs text-progress hover:underline tv:text-base" href={pr.url} target="_blank" rel="noopener noreferrer"><GitPullRequest class="size-3.5 shrink-0" /><span class="truncate">{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</span></a>
             {/each}
             {#if recent.length}
               <ul class="mt-auto flex flex-col gap-1 border-t border-line pt-3 font-mono text-[0.6875rem] text-ink-faint tv:text-sm">
@@ -209,8 +216,8 @@
     </div>
 
     {#if current}
-      <!-- Thumb height on phones: the actions sit under the card, wrapping into two rows on narrow screens -->
-      <div class="flex flex-wrap gap-2">
+      <!-- Phones: held at the bottom of the screen, two rows on narrow ones. Wider screens: under the card. -->
+      <div class={ACTIONS}>
         <button class={PRIMARY} onclick={done}><Check class="size-4" />{TEXT.done}<span class="hidden font-mono text-[0.625rem] text-accent-ink/70 sm:inline">E</span></button>
         <button class={ACTION} aria-expanded={replying} onclick={() => (replying = !replying)}><Reply class="size-4" />{TEXT.reply}<span class={KEY}>R</span></button>
         <button class={ACTION} aria-expanded={snoozing} onclick={() => (snoozing = !snoozing)}><AlarmClock class="size-4" />{TEXT.snooze}<span class={KEY}>L</span></button>
