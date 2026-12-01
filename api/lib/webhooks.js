@@ -5,11 +5,11 @@
 import { decryptText, encryptText, hmacSha256, randomToken } from './crypto.js';
 import { HttpError } from './http.js';
 import { rateLimit } from './rate-limit.js';
+import { APP_HOST, MAX_WEBHOOK_URL, SHORT_HOSTS } from '../../src/lib/models.js';
 
 /** The timeline events worth waking an agent for. */
 export const OWNER_EVENTS = ['created', 'answered', 'edited'];
 export const MAX_WEBHOOKS = 3;
-export const MAX_WEBHOOK_URL = 2000;
 // A push of many new notes still makes few subrequests: the Worker free plan allows 50 a request.
 const MAX_DELIVERIES_PER_SAVE = 5;
 const SEND_TIMEOUT_MS = 4_000;
@@ -24,6 +24,11 @@ const USER_ACTOR = 'user';
 const FAILED = 0;
 // Addresses that can only be a machine on someone's own network, which a public Worker has no business calling.
 const PRIVATE_HOST = /^(localhost|.*\.(local|localhost|internal|lan|home|test))$|^[\d.]+$|[:[\]]/i;
+// Our own sites and Cloudflare's preview hosts: a webhook must never be a way to call DOGS from inside Cloudflare.
+const OWN_DOMAINS = ['dogs.red', 'workers.dev', 'pages.dev'];
+const TRAILING_DOT = /\.$/;
+
+export { MAX_WEBHOOK_URL };
 
 /** @typedef {{ id: string, type: string, note: Record<string, any>, at: number }} OwnerEvent */
 
@@ -42,7 +47,11 @@ export function cleanWebhookUrl(input) {
   }
   if (url.protocol !== HTTPS) throw new HttpError(400, 'The address must start with https://');
   if (url.username || url.password) throw new HttpError(400, 'Put no user name or password in the address');
-  if (!url.hostname.includes('.') || PRIVATE_HOST.test(url.hostname)) throw new HttpError(400, 'The address must be a public host name');
+  // "localhost." and "wordsmith.dogs.red." are the same hosts as without the dot.
+  const host = url.hostname.toLowerCase().replace(TRAILING_DOT, '');
+  if (!host.includes('.') || PRIVATE_HOST.test(host)) throw new HttpError(400, 'The address must be a public host name');
+  const ownSite = host === APP_HOST || SHORT_HOSTS.includes(host) || OWN_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  if (ownSite) throw new HttpError(400, 'The address cannot be one of our own sites');
   return url;
 }
 
@@ -91,7 +100,8 @@ export async function sendWebhooks(env, userId, events, send = fetch) {
   } catch {
     return;
   }
-  for (const hook of results) {
+  // In parallel, so one slow receiver cannot use up the time the others need; each sends its events in order.
+  await Promise.allSettled(results.map(async (hook) => {
     let status = FAILED;
     try {
       const url = await decryptText(String(hook.url_sealed), env.TOKEN_ENCRYPTION_KEY);
@@ -103,10 +113,12 @@ export async function sendWebhooks(env, userId, events, send = fetch) {
           headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT, 'X-Wordsmith-Event': event.type, 'X-Wordsmith-Delivery': event.id,
             'X-Wordsmith-Signature': SIGNATURE_PREFIX + await hmacSha256(secret, body) } });
         status = response.status;
+        // The answer is never read; letting it go frees the connection for the next call.
+        await response.body?.cancel();
       }
     } catch {
       status = FAILED;
     }
     await env.DB.prepare('UPDATE webhooks SET last_sent_at = ?, last_status = ? WHERE id = ?').bind(Date.now(), status, hook.id).run();
-  }
+  }));
 }

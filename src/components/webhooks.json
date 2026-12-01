@@ -5,7 +5,7 @@
   "url": "Address to call (https://…)",
   "add": "Add",
   "secretOnce": "Signing secret, for a receiver that checks signatures. Copy it now. It is shown only once.",
-  "signature": "Every call carries X-Wordsmith-Signature: sha256= and the HMAC-SHA256 of the body under this secret.",
+  "signature": "Every call carries X-Wordsmith-Signature: sha256= and the HMAC-SHA256 of the body, keyed with this whole secret (whsec_ included). Drop a call whose at is old or whose delivery id you have seen.",
   "copy": "Copy",
   "copied": "Copied",
   "remove": "Remove",

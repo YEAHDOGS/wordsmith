@@ -62,7 +62,9 @@ async function recordingFetch(work) {
 test('a webhook address must be a public https host with no credentials', () => {
   assert.equal(cleanWebhookUrl(` ${HOOK_URL} `).href, HOOK_URL);
   for (const bad of ['', 'not a url', 'http://relay.example.com/x', 'https://user:pass@relay.example.com/x', 'https://localhost/x',
-    'https://192.168.1.10/x', 'https://[::1]/x', 'https://box/x', 'https://box.local/x', 'https://nas.lan/x']) {
+    'https://192.168.1.10/x', 'https://[::1]/x', 'https://box/x', 'https://box.local/x', 'https://nas.lan/x',
+    'https://localhost./x', 'https://nas.lan./x', 'https://wordsmith.dogs.red/x', 'https://WORDSMITH.dogs.red./x', 'https://ws.dogs.red/x',
+    'https://dogs.red/x', 'https://castle.dogs.red/admin', 'https://wordsmith.example.workers.dev/x', 'https://money24.pages.dev/x']) {
     assert.throws(() => cleanWebhookUrl(bad), { status: 400 }, bad);
   }
 });

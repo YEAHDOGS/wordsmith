@@ -208,6 +208,8 @@ export const ACTOR_TYPES = ['user', 'agent', 'github'];
 export const MAX_TITLE = 2_000;
 export const MAX_BODY = 100_000;
 export const MAX_NAME = 80;
+/** Longest webhook address Settings takes and the server accepts (api/lib/webhooks.js, WebhookSettings.svelte). */
+export const MAX_WEBHOOK_URL = 2000;
 const MAX_ID = 64;
 export const MAX_STATUS = 500;
 // A project's mission statement (projects.description): Markdown, what the project is, why, and how to build it.

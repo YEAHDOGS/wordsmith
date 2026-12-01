@@ -5,13 +5,12 @@
   import Copy from '@lucide/svelte/icons/copy';
   import { fade, slide } from 'svelte/transition';
   import { api } from '../lib/api.js';
-  import { MAX_NAME } from '../lib/models.js';
+  import { MAX_NAME, MAX_WEBHOOK_URL } from '../lib/models.js';
   import { ago, fullTime } from '../lib/time.js';
   import { BOX, BUTTON, HEADING, HINT } from './settings-styles.js';
   import TEXT from './webhooks.json';
 
   const SWAP = { duration: 150 };
-  const MAX_URL = 2000;
   const COPIED_MS = 1600;
   const OK_FROM = 200;
   const OK_BELOW = 300;
@@ -81,7 +80,7 @@
 <p class={HINT}>{TEXT.hint}</p>
 <form class="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]" onsubmit={add}>
   <input bind:value={name} maxlength={MAX_NAME} placeholder={TEXT.name} aria-label={TEXT.name} class={FIELD} />
-  <input bind:value={url} maxlength={MAX_URL} type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder={TEXT.url} aria-label={TEXT.url} class={FIELD} />
+  <input bind:value={url} maxlength={MAX_WEBHOOK_URL} type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder={TEXT.url} aria-label={TEXT.url} class={FIELD} />
   <button class="spring press shrink-0 bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-40" disabled={busy || !name.trim() || !url.trim()}>{TEXT.add}</button>
 </form>
 {#if secret}
