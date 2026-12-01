@@ -5,15 +5,13 @@
   import Copy from '@lucide/svelte/icons/copy';
   import { fade, slide } from 'svelte/transition';
   import { api } from '../lib/api.js';
-  import { MAX_NAME, MAX_WEBHOOK_URL } from '../lib/models.js';
+  import { MAX_NAME, MAX_WEBHOOK_URL, WEBHOOK_OK_BELOW as OK_BELOW, WEBHOOK_OK_FROM as OK_FROM } from '../lib/models.js';
   import { ago, fullTime } from '../lib/time.js';
   import { BOX, BUTTON, HEADING, HINT } from './settings-styles.js';
   import TEXT from './webhooks.json';
 
   const SWAP = { duration: 150 };
   const COPIED_MS = 1600;
-  const OK_FROM = 200;
-  const OK_BELOW = 300;
   const FIELD = 'min-w-0 border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none';
 
   /** @type {any[]} */

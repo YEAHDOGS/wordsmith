@@ -5,7 +5,7 @@
 import { decryptText, encryptText, hmacSha256, randomToken } from './crypto.js';
 import { HttpError } from './http.js';
 import { rateLimit } from './rate-limit.js';
-import { APP_HOST, MAX_WEBHOOK_URL, SHORT_HOSTS } from '../../src/lib/models.js';
+import { APP_HOST, MAX_WEBHOOK_URL, SHORT_HOSTS, WEBHOOK_OK_BELOW as OK_BELOW, WEBHOOK_OK_FROM as OK_FROM } from '../../src/lib/models.js';
 
 /** The timeline events worth waking an agent for. */
 export const OWNER_EVENTS = ['created', 'answered', 'edited'];
@@ -22,13 +22,11 @@ const USER_AGENT = 'wordsmith-webhook';
 const HTTPS = 'https:';
 const USER_ACTOR = 'user';
 const FAILED = 0;
-const OK_FROM = 200;
-const OK_BELOW = 300;
 // Addresses that can only be a machine on someone's own network, which a public Worker has no business calling.
 const PRIVATE_HOST = /^(localhost|.*\.(local|localhost|internal|lan|home|test))$|^[\d.]+$|[:[\]]/i;
 // Our own sites and Cloudflare's preview hosts: a webhook must never be a way to call DOGS from inside Cloudflare.
 const OWN_DOMAINS = ['dogs.red', 'workers.dev', 'pages.dev'];
-const TRAILING_DOT = /\.$/;
+const TRAILING_DOT = /\.+$/;
 
 export { MAX_WEBHOOK_URL };
 
@@ -49,7 +47,7 @@ export function cleanWebhookUrl(input) {
   }
   if (url.protocol !== HTTPS) throw new HttpError(400, 'The address must start with https://');
   if (url.username || url.password) throw new HttpError(400, 'Put no user name or password in the address');
-  // "localhost." and "wordsmith.dogs.red." are the same hosts as without the dot.
+  // "localhost." and "wordsmith.dogs.red.." are the same hosts as without the dots.
   const host = url.hostname.toLowerCase().replace(TRAILING_DOT, '');
   if (!host.includes('.') || PRIVATE_HOST.test(host)) throw new HttpError(400, 'The address must be a public host name');
   const ownSite = host === APP_HOST || SHORT_HOSTS.includes(host) || OWN_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));

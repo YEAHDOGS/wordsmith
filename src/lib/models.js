@@ -210,6 +210,9 @@ export const MAX_BODY = 100_000;
 export const MAX_NAME = 80;
 /** Longest webhook address Settings takes and the server accepts (api/lib/webhooks.js, WebhookSettings.svelte). */
 export const MAX_WEBHOOK_URL = 2000;
+/** A webhook call counts as delivered when the receiver answers from 200 up to (not including) 300. */
+export const WEBHOOK_OK_FROM = 200;
+export const WEBHOOK_OK_BELOW = 300;
 const MAX_ID = 64;
 export const MAX_STATUS = 500;
 // A project's mission statement (projects.description): Markdown, what the project is, why, and how to build it.
