@@ -127,6 +127,23 @@ test('agents\' writes, quick repeat edits and trashed notes are never announced;
   }
 });
 
+test('a refusal stops that receiver for the save and stays on show; the host is stored clean', async () => {
+  const { db, env } = openEnv();
+  try {
+    const { webhook } = await createWebhook(env, OWNER, 't3 code', cleanWebhookUrl('https://Relay.Example.com./hook'));
+    assert.equal(webhook.host, 'relay.example.com');
+    const answers = [500, 202, 202];
+    let calls = 0;
+    const send = async () => new Response(null, { status: answers[calls++] });
+    const events = [1, 2, 3].map((i) => ({ id: `event-${i}`, type: 'created', note: { id: `note-${i}`, state: 'requested' }, at: Date.now() }));
+    await sendWebhooks(env, OWNER, events, send);
+    assert.equal(calls, 1);
+    assert.equal(db.prepare('SELECT last_status FROM webhooks').get().last_status, 500);
+  } finally {
+    db.close();
+  }
+});
+
 test('a runaway writer stops being announced once the window\x27s limit is spent', async () => {
   const { db, env } = openEnv();
   try {

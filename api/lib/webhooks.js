@@ -22,6 +22,8 @@ const USER_AGENT = 'wordsmith-webhook';
 const HTTPS = 'https:';
 const USER_ACTOR = 'user';
 const FAILED = 0;
+const OK_FROM = 200;
+const OK_BELOW = 300;
 // Addresses that can only be a machine on someone's own network, which a public Worker has no business calling.
 const PRIVATE_HOST = /^(localhost|.*\.(local|localhost|internal|lan|home|test))$|^[\d.]+$|[:[\]]/i;
 // Our own sites and Cloudflare's preview hosts: a webhook must never be a way to call DOGS from inside Cloudflare.
@@ -64,12 +66,15 @@ export function cleanWebhookUrl(input) {
  */
 export async function createWebhook(env, userId, name, url) {
   if (!env.TOKEN_ENCRYPTION_KEY) throw new HttpError(503, 'Webhooks are not set up on this server');
-  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM webhooks WHERE user_id = ?').bind(userId).first();
-  if (Number(count?.n) >= MAX_WEBHOOKS) throw new HttpError(400, `Remove a webhook first (limit ${MAX_WEBHOOKS})`);
   const secret = randomToken(SECRET_PREFIX);
-  const row = { id: crypto.randomUUID(), name, host: url.hostname, created_at: Date.now(), last_sent_at: null, last_status: null };
-  await env.DB.prepare('INSERT INTO webhooks (id, user_id, name, host, url_sealed, secret_sealed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(row.id, userId, row.name, row.host, await encryptText(url.href, env.TOKEN_ENCRYPTION_KEY), await encryptText(secret, env.TOKEN_ENCRYPTION_KEY), row.created_at).run();
+  const host = url.hostname.toLowerCase().replace(TRAILING_DOT, '');
+  const row = { id: crypto.randomUUID(), name, host, created_at: Date.now(), last_sent_at: null, last_status: null };
+  // The count and the insert are one statement, so two adds at the same moment cannot both slip under the limit.
+  const result = await env.DB.prepare(`INSERT INTO webhooks (id, user_id, name, host, url_sealed, secret_sealed, created_at)
+    SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM webhooks WHERE user_id = ?) < ?`)
+    .bind(row.id, userId, row.name, row.host, await encryptText(url.href, env.TOKEN_ENCRYPTION_KEY), await encryptText(secret, env.TOKEN_ENCRYPTION_KEY), row.created_at,
+      userId, MAX_WEBHOOKS).run();
+  if (!result.meta.changes) throw new HttpError(400, `Remove a webhook first (limit ${MAX_WEBHOOKS})`);
   return { webhook: row, secret };
 }
 
@@ -115,6 +120,8 @@ export async function sendWebhooks(env, userId, events, send = fetch) {
         status = response.status;
         // The answer is never read; letting it go frees the connection for the next call.
         await response.body?.cancel();
+        // A refusal stops this receiver's run, so Settings shows it instead of a later success hiding it.
+        if (status < OK_FROM || status >= OK_BELOW) break;
       }
     } catch {
       status = FAILED;
