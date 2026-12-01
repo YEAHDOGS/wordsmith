@@ -22,6 +22,7 @@
   import SpeechSettings from './SpeechSettings.svelte';
   import InstallApp from './InstallApp.svelte';
   import StandingContext from './StandingContext.svelte';
+  import WebhookSettings from './WebhookSettings.svelte';
   import CoffeeButton from './CoffeeButton.svelte';
   import ExportButton from './ExportButton.svelte';
   import TrialMeter from './TrialMeter.svelte';
@@ -271,6 +272,10 @@
 
     <section class="{CARD} lg:col-span-2" use:reveal={4}>
       <StandingContext />
+    </section>
+
+    <section class="{CARD} lg:col-span-2" use:reveal={4}>
+      <WebhookSettings />
     </section>
 
     <section class="{CARD} lg:col-span-2" use:reveal={5}>

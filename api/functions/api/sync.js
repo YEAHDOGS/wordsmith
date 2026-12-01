@@ -108,7 +108,7 @@ export async function onRequestPost(context) {
           rejected.push({ id: row.id, error: /** @type {Error} */ (error).message });
         }
       }
-      saved.notes = await saveNotes(env, auth.user.id, actorFor(auth), changes);
+      saved.notes = await saveNotes(env, auth.user.id, actorFor(auth), changes, context.waitUntil);
       continue;
     }
 
