@@ -33,7 +33,8 @@ const MIN_PUBLIC_QUERY = 2;
 const NOT_FOUND_MESSAGE = 'was not found. If it is private or belongs to an organization, link GitHub in Settings so wordsmith can read it as you';
 const MAX_SEARCH_QUERY = 256;
 const MAX_SEARCH_OWNERS = 8;
-const NEXT_LINK = /<([^>]+)>;\s*rel="next"/;
+// [^<>] and not [^>]: a run of "<" then fails at once from each start instead of scanning to the end (ReDoS).
+const NEXT_LINK = /<([^<>]+)>;\s*rel="next"/;
 const SCOPES_HEADER = 'x-oauth-scopes';
 const LINK_HEADER = 'link';
 const ORG_TYPE = 'Organization';

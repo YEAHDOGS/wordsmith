@@ -1,5 +1,5 @@
 <script>
-  import { autosize, LINE_BREAKS } from '../lib/autosize.js';
+  import { autosize, oneLine } from '../lib/autosize.js';
   import { MAX_TITLE } from '../lib/models.js';
 
   /** @type {{ value: string, onchange: () => void, onnext: () => void }} */
@@ -18,7 +18,7 @@
   {#if editing}
     <textarea bind:value rows="1" maxlength={MAX_TITLE} aria-label="Title" placeholder="Title"
       use:autosize={value} {@attach focus}
-      oninput={() => { value = value.replace(LINE_BREAKS, ' '); onchange(); }}
+      oninput={() => { value = oneLine(value); onchange(); }}
       onblur={() => (editing = false)}
       onkeydown={(event) => {
         if (event.key === 'Enter') { event.preventDefault(); onnext(); }

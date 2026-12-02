@@ -34,7 +34,7 @@
   import { copyText, noteMarkdown } from '../lib/export.js';
   import { renderMarkdown } from '../lib/markdown.js';
   import { markdownKeys } from '../lib/markdown-input.js';
-  import { LINE_BREAKS, autosize } from '../lib/autosize.js';
+  import { autosize, oneLine } from '../lib/autosize.js';
 
   /** @type {{ id: string }} */
   let { id } = $props();
@@ -348,7 +348,7 @@
                 </div>
                 <div class="grid gap-2 sm:grid-cols-[1fr_auto]">
                   <textarea bind:value={status} use:autosize={status} rows="1" maxlength={MAX_STATUS} placeholder="Status: what's happening right now" aria-label="Status"
-                    oninput={() => { status = status.replace(LINE_BREAKS, ' '); queueSave(); }} onkeydown={(event) => event.key === 'Enter' && event.preventDefault()}
+                    oninput={() => { status = oneLine(status); queueSave(); }} onkeydown={(event) => event.key === 'Enter' && event.preventDefault()}
                     class="{FIELD} block resize-none overflow-hidden"></textarea>
                   <input value={note.assignee} maxlength={MAX_NAME} placeholder="Assignee" aria-label="Assignee" class="{FIELD} sm:w-40"
                     onchange={(event) => set({ assignee: event.currentTarget.value.trim() })} />

@@ -77,6 +77,19 @@ export function corsHeaders(request, env) {
   };
 }
 
+/** Longest piece of a caller's own text an error message repeats back. */
+const QUOTE_MAX = 60;
+
+/**
+ * A caller's text, quoted for an error message and cut to QUOTE_MAX characters, so a refusal never echoes a
+ * 300,000 character value back (security gate 2).
+ * @param {unknown} text
+ */
+export function quoted(text) {
+  const s = String(text);
+  return `"${s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX)}…` : s}"`;
+}
+
 /** Escapes text for the tiny HTML pages the OAuth flow shows. @param {string} text */
 export const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
