@@ -20,9 +20,13 @@
   import { SUBSCRIBE_URL } from '../lib/models.js';
   import PAYWALL from './paywall.json';
   import { countdown } from './trial-countdown.js';
+  import ProjectDial from './ProjectDial.svelte';
+  import { press } from '../lib/press.js';
 
-  /** @type {{ title: string, subtitle?: string, onsettings?: (() => void) | null }} */
-  let { title, subtitle = '', onsettings = null } = $props();
+  /** @typedef {{ projects: { id: string, name: string }[], current: string, onpick: (id: string) => void }} Dial */
+  /** dial: on a project's pages, holding the title (or Enter on it) opens the project dial to go to another project.
+   * @type {{ title: string, subtitle?: string, onsettings?: (() => void) | null, dial?: Dial | null }} */
+  let { title, subtitle = '', onsettings = null, dial = null } = $props();
 
   const ICON_BUTTON = 'spring press relative flex size-10 tv:size-12 shrink-0 items-center justify-center text-ink-muted hover:bg-surface-raised hover:text-ink';
   const SEARCH_IN = { x: 32, duration: 200, easing: backOut };
@@ -67,6 +71,46 @@
     ui.query = '';
     searching = false;
   }
+
+  // The project dial: open from a hold on the title (the finger's start, so it can slide on) or from the keyboard (null).
+  let dialOpen = $state(false);
+  /** @type {number | null} */
+  let dialStart = $state(null);
+  let downY = 0;
+  // Leaving the project pages (Back, a link) closes the dial, so it does not pop open on the next project.
+  $effect(() => {
+    if (!dial) dialOpen = false;
+  });
+
+  /** The title holds like a note card (press.js): a still hold opens the dial, which then follows the same finger. @param {HTMLElement} node */
+  function holdTitle(node) {
+    const remember = (/** @type {PointerEvent} */ event) => (downY = event.clientY);
+    node.addEventListener('pointerdown', remember);
+    const action = press(node, { onhold: () => openDial(downY) });
+    return () => {
+      node.removeEventListener('pointerdown', remember);
+      action.destroy();
+    };
+  }
+
+  /** @param {number | null} startY */
+  function openDial(startY) {
+    dialStart = startY;
+    dialOpen = true;
+  }
+
+  /** @param {KeyboardEvent} event */
+  function onTitleKey(event) {
+    if (!['Enter', ' ', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    openDial(null);
+  }
+
+  /** @param {string} id */
+  function pickProject(id) {
+    dialOpen = false;
+    dial?.onpick(id);
+  }
 </script>
 
 <header class="relative flex h-12 shrink-0 items-center gap-1 border-b border-line bg-app px-1 sm:h-14 sm:gap-2 sm:px-4 tv:h-20">
@@ -82,7 +126,11 @@
   <div class="min-w-0 flex-1 pl-1 sm:max-w-xs sm:flex-none sm:pl-0 lg:max-w-sm">
     <!-- One grid cell: the leaving and entering titles overlap while they animate, so nothing shifts. With no subtitle the
          title slides down half the subtitle line to sit centered (transform only; short screens hide that line anyway) -->
-    <div class="spring grid min-w-0 {subtitle ? '' : 'translate-y-2 short:translate-y-0'}">
+    <!-- On a project's pages the title is also the dial's handle: hold it, or focus it and press Enter -->
+    <div class="spring grid min-w-0 {subtitle ? '' : 'translate-y-2 short:translate-y-0'} {dial ? 'cursor-pointer touch-none select-none' : ''}"
+      {@attach dial ? holdTitle : undefined} role={dial ? 'button' : undefined} tabindex={dial ? 0 : undefined}
+      aria-haspopup={dial ? 'listbox' : undefined} aria-expanded={dial ? dialOpen : undefined}
+      title={dial ? 'Hold to switch project' : undefined} onkeydown={dial ? onTitleKey : undefined}>
       <!-- A keyed each, not {#key}: the leaving copy keeps its own text instead of showing the new title while it
            animates out. Letter by letter (title-flip.js); |global because the letters sit one block below the change. -->
       {#each [title] as shown (shown)}
@@ -137,3 +185,7 @@
     </div>
   {/if}
 </header>
+
+{#if dial && dialOpen}
+  <ProjectDial projects={dial.projects} current={dial.current} startY={dialStart} onpick={pickProject} onclose={() => (dialOpen = false)} />
+{/if}
