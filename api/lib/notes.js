@@ -98,7 +98,9 @@ export async function saveNotes(env, userId, actor, changes) {
     // A bad field from an agent (difficulty 9, unknown state) is the caller's mistake: 400 with the reason, not a 500.
     let cleaned;
     try {
-      cleaned = cleanRow('notes', patch);
+      // An ask the note already holds is not checked again: the app sends whole rows, and a free-text ask saved before
+      // asks had to be yes/no or multiple choice must not block every later edit of that note. A new ask is checked.
+      cleaned = cleanRow('notes', before && patch.ask === before.ask ? { ...patch, ask: undefined } : patch);
     } catch (error) {
       throw new HttpError(400, /** @type {Error} */ (error).message);
     }
