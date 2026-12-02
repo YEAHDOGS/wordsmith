@@ -1,9 +1,10 @@
-// Turns an OAuth profile into a wordsmith user, linking providers that share a verified email.
+// Turns an OAuth profile into a wordsmith user, linking providers that share an email verified by both.
 import { encryptText } from './crypto.js';
 
 /**
  * Finds or creates the user for a provider profile.
- * Order: existing identity, then the already signed-in user (explicit linking), then a user with the same verified email.
+ * Order: existing identity, then the already signed-in user (explicit linking), then a user who already holds a
+ * verified identity with the same email (this profile's email must be verified too).
  * @param {Record<string, any>} env
  * @param {string} provider
  * @param {import('./oauth.js').Profile} profile
@@ -31,8 +32,12 @@ export async function upsertUserForProfile(env, provider, profile, signedInUserI
 
   let userId = signedInUserId;
   if (!userId && profile.email && profile.emailVerified) {
-    const match = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').bind(profile.email).first();
-    userId = match ? String(match.id) : null;
+    // Only an account that already signed in with this address *verified* (security gate 4). users.email can come from
+    // an unverified profile: matching on it would let someone who signed up first with an unverified copy of your
+    // address receive your later, verified sign-in, and with it everything you write.
+    const match = await env.DB.prepare('SELECT user_id FROM identities WHERE lower(email) = lower(?) AND email_verified = 1 ORDER BY created_at LIMIT 1')
+      .bind(profile.email).first();
+    userId = match ? String(match.user_id) : null;
   }
 
   if (!userId && !mayCreate) return null;
