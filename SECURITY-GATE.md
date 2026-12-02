@@ -25,7 +25,7 @@ Started 2026-12-01 against master bae16ff. First watch for Wordsmith, in order: 
 | 13 | Predictable tokens | Pass by reading: sessions, agent tokens and IVs come from `crypto.getRandomValues`. | `api/lib/crypto.js` | |
 | 14 | Timing attacks | Pass by reading: sessions and tokens are found by the SHA-256 of what was sent, so their time says nothing about the secret; webhook signatures are checked with WebCrypto `verify`, and other secrets with `sameSecret` (constant time). | `api/lib/auth.js`, `api/lib/crypto.js` | |
 | 15 | Padding oracle | Pass by reading: stored OAuth tokens use AES-GCM, which has no padding and refuses a changed message whole. | `api/lib/crypto.js` | |
-| 16 | Prototype pollution | To check: request bodies parsed with `JSON.parse` and copied into rows; look for deep merges or a `__proto__` key reaching a shared object. | `api/lib/rows.js` | |
+| 16 | Prototype pollution | Pass: a synced row keeps only the fields its model names, so a `__proto__` or `constructor` key in a body lands nowhere; diagrams copy only their listed node fields. No deep merge anywhere. `toApi` copies every key, but only of rows read from D1, whose column names are fixed. | `src/lib/models.js` `cleanRow`, `api/lib/diagrams.js` `mergeNodes`, `api/lib/rows.js` `toApi` | tested: `tests/prototype.test.js` |
 | 17 | Template injection | Not here: no server template engine. The app renders text through Svelte, which escapes it. To check: the six `{@html}` uses in `src/`, each must get only text Wordsmith made or cleaned. | `src/` | |
 | 18 | XML external entities | To check: whether any route reads XML (imports). | | |
 | 19 | WebSocket hijack | To check: whether any route upgrades to a WebSocket. | `api/worker.js` | |
