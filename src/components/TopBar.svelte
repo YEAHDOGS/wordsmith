@@ -77,6 +77,10 @@
   /** @type {number | null} */
   let dialStart = $state(null);
   let downY = 0;
+  // Leaving the project pages (Back, a link) closes the dial, so it does not pop open on the next project.
+  $effect(() => {
+    if (!dial) dialOpen = false;
+  });
 
   /** The title holds like a note card (press.js): a still hold opens the dial, which then follows the same finger. @param {HTMLElement} node */
   function holdTitle(node) {
