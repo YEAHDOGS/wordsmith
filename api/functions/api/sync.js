@@ -9,7 +9,7 @@ import { requireAuth } from '../../lib/auth.js';
 import { rateLimit } from '../../lib/rate-limit.js';
 import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
-import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
+import { SYNCED_TABLES, loadByIds, safeJson, takenByOthers, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
 import { DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
@@ -90,13 +90,25 @@ export async function onRequestPost(context) {
   const now = Date.now();
 
   for (const table of SYNCED_TABLES) {
-    const incoming = (Array.isArray(body[table]) ? body[table] : []).filter((/** @type {any} */ row) => {
+    let incoming = (Array.isArray(body[table]) ? body[table] : []).filter((/** @type {any} */ row) => {
       if (isId(row?.id)) return true;
       rejected.push({ id: row?.id, error: 'invalid id' });
       return false;
     });
     if (!incoming.length) continue;
-    const existing = await loadByIds(env, table, auth.user.id, incoming.map((/** @type {any} */ row) => row.id));
+    const found = await loadByIds(env, table, auth.user.id, incoming.map((/** @type {any} */ row) => row.id));
+    // An id that is new to this account but held by another one is refused: the write would change nothing, yet the
+    // pusher would be told it saved and its timeline would get a "created" entry for a row it can't see.
+    const taken = await takenByOthers(env, table, auth.user.id, incoming.filter((/** @type {any} */ row) => !found.has(row.id)).map((/** @type {any} */ row) => row.id));
+    if (taken.size) {
+      incoming = incoming.filter((/** @type {any} */ row) => {
+        if (!taken.has(row.id)) return true;
+        rejected.push({ id: row.id, table, error: 'id already in use' });
+        return false;
+      });
+      if (!incoming.length) continue;
+    }
+    const existing = found;
 
     if (table === 'notes') {
       const changes = [];

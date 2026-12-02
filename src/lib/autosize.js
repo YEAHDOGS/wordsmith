@@ -38,5 +38,12 @@ export function autosize(node, value) {
   };
 }
 
-/** Line breaks (with the spaces around them) in a one-line field: pasted ones are replaced with a single space. */
-export const LINE_BREAKS = /\s*[\r\n]+\s*/g;
+/**
+ * A one-line field's text with each line break (and the spaces around it) made a single space, for pasted text.
+ * Each run of spaces is found once and checked for a break, so a long run takes linear time (security gate 7: the
+ * old single pattern retried from every space and took a quarter second on 20,000 tabs).
+ * @param {string} text
+ */
+export function oneLine(text) {
+  return text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run));
+}
