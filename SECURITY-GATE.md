@@ -1,0 +1,32 @@
+# Security gate: the 20 public attacks
+
+Every DOGS app must survive these before it ships. An item passes when it has a test, or a
+reasoned check written here with the code it rests on. "Not here" means Wordsmith has no such
+surface today; the item comes back the day one is added. "To check" means nobody has looked
+yet. A failure becomes its own ticket.
+
+Started 2026-12-01 against master bae16ff. First watch for Wordsmith, in order: 4, 20, 12, 8,
+10, 7.
+
+| # | Attack | Wordsmith today | Rests on | Test |
+|---|--------|-----------------|----------|------|
+| 1 | HTTP/2 rapid reset | Cloudflare's edge ends every connection before the Worker, with the rapid reset fix; the Worker never sees HTTP/2 framing. | Cloudflare Workers | |
+| 2 | Over-long names and secrets | To check: every field a stranger can send (titles, bodies, token names, search) against a 52 and a 10,000 character value. Note titles are capped (`MAX_TITLE`). People sign in with GitHub, Google or Apple; the only passwords are the shared beta sign-up password and the Preview password, both rate limited per address. | `src/lib/models.js`, `api/lib/login.js` | |
+| 3 | SAML bypass | Not here: no SAML. | | |
+| 4 | Unverified email takes an account | To check: memberships and account linking follow verified emails only (PR #56), which covers part of it. Check each provider's verified flag is read, and that an Apple or Google sign-in cannot attach to an account made with GitHub through an unverified address. | `api/lib/oauth.js`, `api/lib/users.js` | |
+| 5 | GraphQL alias brute force | Not here: no GraphQL. | | |
+| 6 | 2FA code replay | Not here: no one-time codes. | | |
+| 7 | Regex that hangs (ReDoS) | Pass: every regex literal in `src/` and `api/` is found and run on 20,000 character runs of the characters that make backtracking blow up; none takes over 250 ms. | | tested: `tests/redos.test.js` |
+| 8 | JWT algorithm confusion | Pass by reading: no JWT is ever trusted from a caller. Sessions and agent tokens are random secrets looked up by their SHA-256. The one JWT read is Apple's id_token, which Wordsmith fetches itself from Apple's token endpoint over TLS (allowed by OpenID Connect without a signature check) and whose issuer and audience are checked; Google is read from its userinfo endpoint. The one JWT made is Apple's client secret, signed ES256. | `api/lib/auth.js`, `api/lib/crypto.js` `decodeJwtPayload`, `api/lib/oauth.js` | needs a test that a bearer JWT is refused |
+| 9 | Request smuggling | Cloudflare's edge parses every request before the Worker and hands it a fresh one. | Cloudflare Workers | |
+| 10 | Cache poisoning | To check: which answers carry Cache-Control, that none built from a request header (Host, X-Forwarded-Host) is cached, and that signed-in answers are `private` or `no-store`. | `api/lib/http.js`, `api/worker.js` | |
+| 11 | Spoofed IP header | Pass by reading: rate limits key on `CF-Connecting-IP`, which Cloudflare sets and a caller cannot; nothing reads X-Forwarded-For. | `api/lib/rate-limit.js` `clientIp` | |
+| 12 | Views that skip per-person rules | To check: every D1 query on notes, projects, attachments and tapes is scoped to the signed-in user or a membership. A test with two users, each reading the other's ids through every route. | `api/functions/`, `api/lib/notes.js` | |
+| 13 | Predictable tokens | Pass by reading: sessions, agent tokens and IVs come from `crypto.getRandomValues`. | `api/lib/crypto.js` | |
+| 14 | Timing attacks | Pass by reading: sessions and tokens are found by the SHA-256 of what was sent, so their time says nothing about the secret; webhook signatures are checked with WebCrypto `verify`, and other secrets with `sameSecret` (constant time). | `api/lib/auth.js`, `api/lib/crypto.js` | |
+| 15 | Padding oracle | Pass by reading: stored OAuth tokens use AES-GCM, which has no padding and refuses a changed message whole. | `api/lib/crypto.js` | |
+| 16 | Prototype pollution | To check: request bodies parsed with `JSON.parse` and copied into rows; look for deep merges or a `__proto__` key reaching a shared object. | `api/lib/rows.js` | |
+| 17 | Template injection | Not here: no server template engine. The app renders text through Svelte, which escapes it. To check: the six `{@html}` uses in `src/`, each must get only text Wordsmith made or cleaned. | `src/` | |
+| 18 | XML external entities | To check: whether any route reads XML (imports). | | |
+| 19 | WebSocket hijack | To check: whether any route upgrades to a WebSocket. | `api/worker.js` | |
+| 20 | Unicode look-alike accounts | To check: accounts are keyed by the provider's account id, not a typed name; check display names and memberships by email (a look-alike email must not join someone's project). | `api/lib/users.js` | |
