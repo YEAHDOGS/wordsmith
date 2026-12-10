@@ -57,11 +57,17 @@ class ProjectOrder {
     save(MODE_KEY, mode);
   }
 
-  /** Saves a custom order and switches to it. @param {string[]} ids */
-  setCustom(ids) {
+  /** Switches to a custom order; keep = false holds it in memory only (a drag in progress saves once, when it ends). @param {string[]} ids @param {boolean} [keep] */
+  setCustom(ids, keep = true) {
     this.custom = ids;
-    save(CUSTOM_KEY, JSON.stringify(ids));
-    this.setMode('custom');
+    this.mode = 'custom';
+    if (keep) this.keep();
+  }
+
+  /** Writes the custom order and mode to this device's storage. */
+  keep() {
+    save(CUSTOM_KEY, JSON.stringify(this.custom));
+    save(MODE_KEY, this.mode);
   }
 
   /**

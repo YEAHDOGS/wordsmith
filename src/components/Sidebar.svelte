@@ -154,17 +154,18 @@
   function toggleReorganize() {
     reorganizing = !reorganizing;
     draggingProject = '';
+    moveAnnouncement = '';
     if (reorganizing) ui.toggleFolded('projects', true);
   }
 
-  /** Moves a project to a row, starting from the order on screen, and saves that as the custom order. @param {string} id @param {number} to */
-  function moveProject(id, to) {
+  /** Moves a project to a row, starting from the order on screen, and makes that the custom order (saved unless keep = false). @param {string} id @param {number} to @param {boolean} [keep] */
+  function moveProject(id, to, keep = true) {
     const ids = projects.map((project) => project.id);
     const from = ids.indexOf(id);
     if (from < 0 || to < 0 || to >= ids.length || to === from) return;
     ids.splice(from, 1);
     ids.splice(to, 0, id);
-    projectOrder.setCustom(ids);
+    projectOrder.setCustom(ids, keep);
   }
 
   // Where the dragging pointer is; a frame loop reads it so a pointer held still at an edge keeps the list scrolling.
@@ -202,6 +203,8 @@
 
   function stopDrag() {
     cancelAnimationFrame(dragLoop);
+    // The drag kept its moves in memory; they're saved once, here.
+    if (projectOrder.mode === 'custom') projectOrder.keep();
     draggingProject = '';
     dragPointer = -1;
   }
@@ -216,7 +219,7 @@
     const y = dragY - box.top + projectList.scrollTop;
     const rows = /** @type {HTMLElement[]} */ ([...projectList.querySelectorAll('[data-project-id]')]);
     const over = rows.findIndex((row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight);
-    moveProject(draggingProject, over >= 0 ? over : y < 0 ? 0 : rows.length - 1);
+    moveProject(draggingProject, over >= 0 ? over : y < 0 ? 0 : rows.length - 1, false);
     dragLoop = requestAnimationFrame(dragFrame);
   }
 
@@ -234,10 +237,12 @@
     }
     if (!step) return;
     event.preventDefault();
-    moveProject(id, index + step);
-    const name = projects.find((project) => project.id === id)?.name ?? '';
-    const at = Math.min(Math.max(index + step, 0), projects.length - 1);
-    moveAnnouncement = `${name} moved to ${at + 1} of ${projects.length}`;
+    const to = index + step;
+    // At either end the key does nothing, and nothing is read out.
+    if (to < 0 || to >= projects.length) return;
+    const name = projects[index]?.name ?? '';
+    moveProject(id, to);
+    moveAnnouncement = `${name} moved to ${to + 1} of ${projects.length}`;
     // Moving a row in the DOM drops its focus; hand it back so the arrows can keep going.
     tick().then(() => /** @type {HTMLElement | null | undefined} */ (projectList?.querySelector(`[data-project-id="${id}"] button`))?.focus());
   }
