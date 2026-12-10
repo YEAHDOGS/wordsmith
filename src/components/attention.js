@@ -1,7 +1,9 @@
-// What the "Needs you" view (Attention.svelte) shows: only notes waiting on the owner. An agent asked something
-// (notes.ask), or work in progress has an open pull request to review. Complete, archived, deleted and snoozed notes
-// never show, so nothing quietly in progress ever does. Order: priority, then the project's place in the sidebar,
-// then whoever has waited longest.
+// What the "Needs you" view (Attention.svelte) shows: only notes waiting on the owner, and only when the wait is a
+// question he can answer with one tap — the note's ask must read as a question plus at least two numbered options
+// (a yes/no is options 1 and 2). That is the owner's rule (2026-12-02): no question with options, no entry. An open
+// pull request alone no longer puts a note here; prose asks without options do not either. Complete, archived,
+// deleted and snoozed notes never show. Order: priority, then the project's place in the sidebar, then whoever has
+// waited longest.
 import { store } from '../lib/store.svelte.js';
 import { navOrder } from '../lib/nav-order.js';
 
@@ -54,9 +56,10 @@ export function needsYou(now) {
   const items = [];
   for (const note of store.notes) {
     if (note.deleted_at || note.archived || note.state === 'complete' || (note.snoozed_until ?? 0) > now) continue;
-    const review = note.state === 'in_progress' && note.pull_requests.some((/** @type {any} */ pr) => pr.state === 'open');
-    if (!note.ask && !review) continue;
-    items.push({ note, reason: note.ask ? 'question' : 'review', ...parseAsk(note.ask || '') });
+    if (!note.ask) continue;
+    const parsed = parseAsk(note.ask);
+    if (!parsed.question || parsed.options.length < 2) continue;
+    items.push({ note, reason: 'question', ...parsed });
   }
   return items.sort((a, b) => b.note.priority_level - a.note.priority_level || rank(a.note.project_id) - rank(b.note.project_id) || a.note.updated_at - b.note.updated_at);
 }
