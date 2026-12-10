@@ -1,6 +1,6 @@
 <script>
   // Settings → Appearance: light/dark/system, custom colors with a live WCAG 2.2 AA check and auto-fix,
-  // corner style, UI size and reset. State lives in src/lib/appearance.svelte.js and src/lib/ui.svelte.js.
+  // corner style, UI size and reset, and how the sidebar orders projects (src/lib/project-order.svelte.js). State lives in src/lib/appearance.svelte.js and src/lib/ui.svelte.js.
   import Check from '@lucide/svelte/icons/check';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
@@ -8,6 +8,7 @@
   import { fade } from 'svelte/transition';
   import Segmented from './Segmented.svelte';
   import { THEMES, ui } from '../lib/ui.svelte.js';
+  import { PROJECT_ORDERS, projectOrder } from '../lib/project-order.svelte.js';
   import { COLOR_KEYS, CORNERS, SIZES, TEXT_CONTRAST, appearance } from '../lib/appearance.svelte.js';
   import { BOX, BUTTON, HEADING, SUBHEADING } from './settings-styles.js';
   import TEXT from './settings.json';
@@ -32,6 +33,17 @@
   <div>
     <p class={SUBHEADING}>{TEXT.theme}</p>
     <Segmented options={THEMES} value={ui.theme} labels={TEXT.themes} label={TEXT.theme} onselect={(theme) => ui.setTheme(theme)} />
+  </div>
+
+  <div>
+    <p class={SUBHEADING}>{TEXT.projectOrder}</p>
+    <Segmented options={PROJECT_ORDERS} value={projectOrder.mode} labels={TEXT.projectOrders} label={TEXT.projectOrder} onselect={(mode) => projectOrder.setMode(mode)} />
+    <!-- One hint per mode in the same grid cell, so switching crossfades without changing the card's height -->
+    <div class="mt-2 grid text-xs text-ink-muted">
+      {#each PROJECT_ORDERS as mode (mode)}
+        <p class="col-start-1 row-start-1 transition-opacity duration-150 {projectOrder.mode === mode ? 'opacity-100' : 'opacity-0'}" aria-hidden={projectOrder.mode !== mode}>{TEXT.projectOrderHints[mode]}</p>
+      {/each}
+    </div>
   </div>
 
   <div>

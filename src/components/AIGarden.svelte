@@ -25,8 +25,24 @@
   ];
   const BUILDING_STYLES = ['one', 'two', 'three', 'four', 'five', 'six'];
   const NOTICE_DURATION = 1800;
+  const WIP_TAG = 'WIP';
+  const WIP_TITLE = 'Work in progress';
+  const WIP_DETAIL = 'an early preview. What you build here stays on this device and never touches your notes.';
   const STORAGE_KEY = `ws_ai_garden_${auth.user?.id || 'local'}`;
   const DEFAULT_STATE = { agents: INITIAL_AGENTS.map((agent) => ({ ...agent })), buildings: INITIAL_BUILDINGS.map((building) => ({ ...building })) };
+
+  /** The footer's agent tabs scroll sideways: a plain (vertical) mouse wheel moves them too. Not passive, so the page
+   *  itself doesn't scroll as well. @param {HTMLElement} strip */
+  function wheelSideways(strip) {
+    /** @param {WheelEvent} event */
+    const onwheel = (event) => {
+      if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+    };
+    strip.addEventListener('wheel', onwheel, { passive: false });
+    return () => strip.removeEventListener('wheel', onwheel);
+  }
 
   function restoreCity() {
     try {
@@ -125,9 +141,14 @@
 <svelte:window onpointermove={moveBuilding} onpointerup={stopBuildingMove} onpointercancel={stopBuildingMove} />
 
 <section class="city-mode flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="AI Garden city">
-  <div class="city-toolbar flex shrink-0 items-center justify-between gap-3 border-b border-line px-3 py-2 sm:px-5">
+  <div class="city-toolbar flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b sm:flex-nowrap border-line px-3 py-2 sm:px-5">
     <span class="district-light" aria-hidden="true"></span>
-    <div class="flex items-center gap-2">
+    <!-- Work-in-progress banner: the garden is an early preview. Phones give it its own row under the buttons, where it wraps. -->
+    <p title="{WIP_TITLE}: {WIP_DETAIL}" class="order-last flex w-full min-w-0 items-center gap-2 border border-requested sm:order-none sm:w-auto sm:flex-1 bg-requested-soft px-2 py-1 text-xs text-ink tv:text-base" role="note">
+      <span class="shrink-0 font-mono font-bold tracking-widest text-requested uppercase">{WIP_TAG}</span>
+      <span class="min-w-0 sm:truncate"><span class="font-semibold">{WIP_TITLE}</span> · {WIP_DETAIL}</span>
+    </p>
+    <div class="flex shrink-0 items-center gap-2">
       <button class="city-action spring press" onclick={addBuilding} title="Add building" aria-label="Add building"><Building2 class="size-4" /><span>Add building</span></button>
       <button class="city-action city-action-icon spring press" onclick={addAgent} title="Add agent" aria-label="Add agent"><Bot class="size-4" /></button>
     </div>
@@ -180,7 +201,8 @@
   </div>
 
   <footer class="city-footer flex shrink-0 items-center justify-between gap-3 border-t border-line px-3 py-2 sm:px-5">
-    <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+    <!-- w-0 flex-1: the tab strip adds nothing to the page's minimum width, so it scrolls instead of widening a 320px screen -->
+    <div class="flex w-0 min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-none" {@attach wheelSideways}>
       {#each agents as agent (agent.id)}
         <button class="agent-tab spring {selected === agent.id ? 'agent-tab-selected' : ''}" onclick={() => (selected = agent.id)} title={agent.name} aria-label="Select {agent.name}" aria-pressed={selected === agent.id}>
           <span class="agent-pip {agent.active ? 'online' : ''}"></span>{agent.name}

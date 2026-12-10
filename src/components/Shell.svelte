@@ -22,6 +22,7 @@
   import Trash from './Trash.svelte';
   import Attention from './Attention.svelte';
   import LazyPage from './LazyPage.svelte';
+  import DeferredList from './DeferredList.svelte';
   import DESIGN_TEXT from './design.json';
   import ScribeTapes from './ScribeTapes.svelte';
   import SCRIBE_TEXT from './scribe.json';
@@ -252,7 +253,8 @@
                 <Composer projectId={project?.id ?? null} />
               </div>
               <div class="{CONTENT} min-h-0 flex-1 pb-2 sm:px-4 sm:pb-4" in:fade={TAB_IN}>
-                <FeatureBoard features={view.features ?? []} scope={project ? project.id : FEATURES_SCOPE} showProject={!project} />
+                <!-- Big boards and grids mount after the page has slid in, behind a spinner (DeferredList.svelte); short ones draw at once -->
+                <DeferredList count={view.features?.length ?? 0}><FeatureBoard features={view.features ?? []} scope={project ? project.id : FEATURES_SCOPE} showProject={!project} /></DeferredList>
               </div>
             {:else if projectTab === 'media' && project}
               <div class="{CONTENT} min-h-0 flex-1 px-2 sm:px-4" in:fade={TAB_IN}><ProjectMedia notes={view.features ?? []} /></div>
@@ -269,7 +271,7 @@
             {:else}
               <div class="min-h-0 flex-1 overflow-y-auto" in:fade={TAB_IN}>
                 <div class="{CONTENT} px-2 pt-2 sm:px-4 sm:pt-4"><Composer projectId={project?.id ?? null} /></div>
-                <div class="{CONTENT} pb-6 sm:px-4"><NoteGrid notes={view.notes ?? []} showProject={false} projectId={project?.id ?? null} empty="No notes in this project yet." /></div>
+                <div class="{CONTENT} pb-6 sm:px-4"><DeferredList count={view.notes?.length ?? 0}><NoteGrid notes={view.notes ?? []} showProject={false} projectId={project?.id ?? null} empty="No notes in this project yet." /></DeferredList></div>
               </div>
             {/if}
           {:else}
@@ -278,7 +280,7 @@
                 <div class="{CONTENT} px-2 pt-2 sm:px-4 sm:pt-4"><Composer labelId={label?.id ?? null} /></div>
               {/if}
               <div class="{CONTENT} pb-6 sm:px-4">
-                <NoteGrid notes={view.notes ?? []} empty={ui.query ? 'No matches.' : route.view === 'archive' ? 'Nothing archived.' : 'Capture your first idea above.'} />
+                <DeferredList count={view.notes?.length ?? 0}><NoteGrid notes={view.notes ?? []} empty={ui.query ? 'No matches.' : route.view === 'archive' ? 'Nothing archived.' : 'Capture your first idea above.'} /></DeferredList>
               </div>
             </div>
           {/if}

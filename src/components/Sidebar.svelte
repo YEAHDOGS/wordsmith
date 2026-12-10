@@ -23,6 +23,9 @@
   import Network from '@lucide/svelte/icons/network';
   import Mic from '@lucide/svelte/icons/mic';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+  import GripVertical from '@lucide/svelte/icons/grip-vertical';
+  import { projectOrder } from '../lib/project-order.svelte.js';
   import { needsYou } from './attention.js';
   import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
@@ -74,6 +77,14 @@
   // Same heights as the TopBar header (h-12 sm:h-14 tv:h-20).
   const HEADER_HEIGHT = 'h-12 sm:h-14 tv:h-20';
   const FOOTER_BUTTON = 'spring press relative flex size-9 tv:size-12 items-center justify-center hover:bg-surface-raised';
+  // Reorganizing: how close (px) to the project list's top or bottom edge a drag starts scrolling it...
+  const DRAG_EDGE_PX = 24;
+  // ...and how far (px) it scrolls each frame while held there.
+  const DRAG_SCROLL_PX = 6;
+  // The grips slide in from the left when reorganizing starts.
+  const GRIP_SLIDE = /** @type {const} */ ({ axis: 'x', duration: 150 });
+  /** Arrow key on a project's grip -> how far it moves. */
+  const MOVE_KEYS = { ArrowUp: -1, ArrowDown: 1 };
 
   let newProject = $state('');
   let newLabel = $state('');
@@ -81,8 +92,15 @@
   let projectError = $state('');
   let addingLabel = $state(false);
   let editingLabels = $state(false);
+  // Reorganize: every project row grows a grip; drag it (or focus it and press the arrow keys) to set your own order.
+  let reorganizing = $state(false);
+  let draggingProject = $state('');
+  /** @type {HTMLElement | undefined} */
+  let projectList = $state();
+  /** @type {HTMLButtonElement | undefined} */
+  let reorganizeButton = $state();
 
-  const projects = $derived(byName(store.projects));
+  const projects = $derived(projectOrder.sort(store.projects, store.notes));
   const labels = $derived(byName(store.labels));
   const archivedCount = $derived(store.notes.filter((note) => note.archived && !note.deleted_at).length);
   // Read on each change to the store; the page itself keeps the countdown fresh.
@@ -132,6 +150,103 @@
     newLabel = '';
   }
 
+  /** The reorganize button. Only an actual move switches to the custom order, so a look-and-leave keeps your mode. */
+  function toggleReorganize() {
+    reorganizing = !reorganizing;
+    draggingProject = '';
+    moveAnnouncement = '';
+    if (reorganizing) ui.toggleFolded('projects', true);
+  }
+
+  /** Moves a project to a row, starting from the order on screen, and makes that the custom order (saved unless keep = false). @param {string} id @param {number} to @param {boolean} [keep] */
+  function moveProject(id, to, keep = true) {
+    const ids = projects.map((project) => project.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || to < 0 || to >= ids.length || to === from) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, id);
+    projectOrder.setCustom(ids, keep);
+  }
+
+  // Where the dragging pointer is; a frame loop reads it so a pointer held still at an edge keeps the list scrolling.
+  let dragY = 0;
+
+  let dragPointer = -1;
+  // Read out after each arrow-key move (screen readers don't announce a changed label on the focused grip).
+  let moveAnnouncement = $state('');
+  let dragLoop = 0;
+
+  /** No pointer capture: the grip moves in the DOM as rows reorder, which would drop it. The window follows the drag. @param {PointerEvent} event @param {string} id */
+  function startDrag(event, id) {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    draggingProject = id;
+    dragPointer = event.pointerId;
+    dragY = event.clientY;
+    dragLoop = requestAnimationFrame(dragFrame);
+  }
+
+  /** A move with no button held means the release happened outside the window: the drag ends there. @param {PointerEvent} event */
+  function followDrag(event) {
+    if (!draggingProject || event.pointerId !== dragPointer) return;
+    if (!event.buttons) {
+      stopDrag();
+      return;
+    }
+    dragY = event.clientY;
+  }
+
+  /** @param {PointerEvent} event */
+  function endDrag(event) {
+    if (event.pointerId === dragPointer) stopDrag();
+  }
+
+  function stopDrag() {
+    cancelAnimationFrame(dragLoop);
+    // The drag kept its moves in memory; they're saved once, here.
+    if (projectOrder.mode === 'custom') projectOrder.keep();
+    draggingProject = '';
+    dragPointer = -1;
+  }
+
+  /** Each frame of a drag: scroll near the list's edges, then place the row under the pointer. */
+  function dragFrame() {
+    if (!draggingProject || !projectList) return;
+    const box = projectList.getBoundingClientRect();
+    if (dragY < box.top + DRAG_EDGE_PX) projectList.scrollTop -= DRAG_SCROLL_PX;
+    else if (dragY > box.bottom - DRAG_EDGE_PX) projectList.scrollTop += DRAG_SCROLL_PX;
+    // Rows are measured by offsetTop, which ignores the flip animation's transforms, so a moving row never bounces back.
+    const y = dragY - box.top + projectList.scrollTop;
+    const rows = /** @type {HTMLElement[]} */ ([...projectList.querySelectorAll('[data-project-id]')]);
+    const over = rows.findIndex((row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight);
+    moveProject(draggingProject, over >= 0 ? over : y < 0 ? 0 : rows.length - 1, false);
+    dragLoop = requestAnimationFrame(dragFrame);
+  }
+
+  /** @param {KeyboardEvent} event @param {string} id @param {number} index */
+  function gripKey(event, id, index) {
+    const step = MOVE_KEYS[/** @type {keyof typeof MOVE_KEYS} */ (event.key)];
+    if (event.key === 'Escape') {
+      // Stop here: the Shell's Escape would also close the phone drawer.
+      event.preventDefault();
+      event.stopPropagation();
+      toggleReorganize();
+      // The grip goes away with the mode: focus lands on the button that brings it back.
+      tick().then(() => reorganizeButton?.focus());
+      return;
+    }
+    if (!step) return;
+    event.preventDefault();
+    const to = index + step;
+    // At either end the key does nothing, and nothing is read out.
+    if (to < 0 || to >= projects.length) return;
+    const name = projects[index]?.name ?? '';
+    moveProject(id, to);
+    moveAnnouncement = `${name} moved to ${to + 1} of ${projects.length}`;
+    // Moving a row in the DOM drops its focus; hand it back so the arrows can keep going.
+    tick().then(() => /** @type {HTMLElement | null | undefined} */ (projectList?.querySelector(`[data-project-id="${id}"] button`))?.focus());
+  }
+
   /** @type {HTMLElement | undefined} */
   let lists = $state();
   // The open project or label scrolls into view inside its list when you navigate to it.
@@ -153,6 +268,10 @@
   /** A top nav row is lit by its own page, or the other side of a two-sided one. @param {{ view: string, also?: string }} item */
   const lit = (item) => active(item.view) || (Boolean(item.also) && active(item.also ?? ''));
 </script>
+
+<!-- A drag ends on release, on losing the window, or when the pointer leaves the page (a release out there is never seen) -->
+<svelte:window onpointermove={followDrag} onpointerup={endDrag} onpointercancel={endDrag} onblur={() => draggingProject && stopDrag()} />
+<svelte:document onmouseleave={() => draggingProject && stopDrag()} />
 
 <nav class="flex h-full min-h-0 flex-col bg-app" aria-label="Main">
   <!-- HEADER_HEIGHT matches TopBar's header, so the two bottom borders form one line across the screen -->
@@ -197,9 +316,16 @@
           </button>
           <button class="{SECTION_LABEL_TEXT} {SECTION_TOGGLE} {active('projects') ? 'text-accent' : 'text-ink-faint'}" title="All projects" aria-current={active('projects') ? 'page' : undefined} onclick={() => go('projects')}>Projects</button>
         </div>
-        <button class="{SECTION_BUTTON} -mr-1" title="New project" aria-label="New project" aria-expanded={addingProject} onclick={() => { addingProject = !addingProject; projectError = ''; ui.toggleFolded('projects', true); }}>
-          <span class="flex spring {addingProject ? 'rotate-45' : ''}"><Plus class="size-4" /></span>
-        </button>
+        <div class="-mr-1 flex gap-1">
+          <button class="{SECTION_BUTTON} {reorganizing ? 'text-accent' : ''}" title={reorganizing ? 'Done reorganizing' : 'Reorganize projects'} aria-label={reorganizing ? 'Done reorganizing projects' : 'Reorganize projects'} aria-pressed={reorganizing} onclick={toggleReorganize} bind:this={reorganizeButton}>
+            {#key reorganizing}
+              <span class="icon-swap flex">{#if reorganizing}<Check class="size-4" />{:else}<ArrowUpDown class="size-4" />{/if}</span>
+            {/key}
+          </button>
+          <button class={SECTION_BUTTON} title="New project" aria-label="New project" aria-expanded={addingProject} onclick={() => { addingProject = !addingProject; projectError = ''; ui.toggleFolded('projects', true); }}>
+            <span class="flex spring {addingProject ? 'rotate-45' : ''}"><Plus class="size-4" /></span>
+          </button>
+        </div>
       </div>
     {/if}
     {#if addingProject && !compact}
@@ -211,20 +337,33 @@
         {#if projectError}<p id="new-project-name-error" class="mt-1 text-xs text-accent" role="alert" transition:slide={{ duration: 150 }}>{projectError}</p>{/if}
       </form>
     {/if}
+    {#if reorganizing}<p class="sr-only" role="status">{moveAnnouncement}</p>{/if}
     {#if compact || !ui.folded.has('projects')}
-    <div id={compact ? undefined : 'sidebar-projects'} class="{LIST} {compact ? '' : LIST_CAP}" role="group" aria-label="Projects" transition:slide={{ duration: FOLD_MS }}>
-    {#each projects as project (project.id)}
-      <button animate:flip={{ duration: 150 }} class="{ITEM} {active('project', project.id) ? ACTIVE : ''} {compact ? 'justify-center px-0' : ''}" onclick={() => go('project', project.id)}
-        title={openCounts[project.id] ? `${project.name}, ${openCounts[project.id]} open` : project.name} aria-current={active('project', project.id) ? 'page' : undefined}>
-        <span class="{INDICATOR} {active('project', project.id) ? 'scale-y-100' : 'scale-y-0'}"></span>
-        {#if compact}
-          <span class="flex size-7 items-center justify-center border border-line font-mono text-xs uppercase text-ink">{project.name.slice(0, 2)}</span>
-        {:else}
-          <span class="size-2 shrink-0 rounded-full {DOT_BG[/** @type {keyof typeof DOT_BG} */ (project.color)] || DOT_BG.default}"></span>
-          <span class="min-w-0 flex-1 truncate">{project.name}</span>
-          {#if openCounts[project.id]}<span class="min-w-4 text-right font-mono text-xs tabular-nums text-ink-faint">{openCounts[project.id]}</span>{/if}
+    <div id={compact ? undefined : 'sidebar-projects'} class="{LIST} {compact ? '' : LIST_CAP}" role="group" aria-label="Projects" transition:slide={{ duration: FOLD_MS }} bind:this={projectList}>
+    {#each projects as project, index (project.id)}
+      {@const moving = reorganizing && !compact}
+      <div animate:flip={{ duration: 150 }} class="flex {draggingProject === project.id ? 'relative z-10 bg-surface-raised shadow-lg' : ''}" data-project-id={project.id}>
+        {#if moving}
+          <!-- The grip: drag it, or focus it and use the arrow keys. touch-none keeps a phone from scrolling instead. -->
+          <button class="spring flex shrink-0 cursor-grab touch-none items-center pl-2 text-ink-faint hover:text-accent focus-visible:text-accent active:cursor-grabbing"
+            aria-label="Move {project.name}, {index + 1} of {projects.length}. Use the arrow keys" title="Drag to reorder"
+            onpointerdown={(event) => startDrag(event, project.id)} onkeydown={(event) => gripKey(event, project.id, index)}
+            transition:slide={GRIP_SLIDE}>
+            <GripVertical class="size-4" />
+          </button>
         {/if}
-      </button>
+        <button class="{ITEM} {active('project', project.id) ? ACTIVE : ''} min-w-0 {compact ? 'justify-center px-0' : ''}" onclick={() => go('project', project.id)}
+          title={openCounts[project.id] ? `${project.name}, ${openCounts[project.id]} open` : project.name} aria-current={active('project', project.id) ? 'page' : undefined}>
+          <span class="{INDICATOR} {active('project', project.id) ? 'scale-y-100' : 'scale-y-0'}"></span>
+          {#if compact}
+            <span class="flex size-7 items-center justify-center border border-line font-mono text-xs uppercase text-ink">{project.name.slice(0, 2)}</span>
+          {:else}
+            <span class="size-2 shrink-0 rounded-full {DOT_BG[/** @type {keyof typeof DOT_BG} */ (project.color)] || DOT_BG.default}"></span>
+            <span class="min-w-0 flex-1 truncate">{project.name}</span>
+            {#if openCounts[project.id]}<span class="min-w-4 text-right font-mono text-xs tabular-nums text-ink-faint">{openCounts[project.id]}</span>{/if}
+          {/if}
+        </button>
+      </div>
     {/each}
     </div>
     {/if}
