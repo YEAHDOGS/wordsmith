@@ -141,6 +141,11 @@ jobs:
       - name: Initialize mobile project
         if: matrix.platform == 'android' || matrix.platform == 'ios'
         run: npx tauri ${{ matrix.platform }} init
+      # `tauri android init` writes Tauri's own placeholder icon into the generated project; the
+      # app's icons are in src/tauri/icons/android (made by `tauri icon`), so they go over it.
+      - name: Use the app's Android icons
+        if: matrix.platform == 'android'
+        run: cp -R src/tauri/icons/android/. src/tauri/gen/android/app/src/main/res/
       # Native apps carry 1.0.NN for app version 1.0.0.NN (scripts/version.js): Tauri, the updater, Android's
       # versionCode and Windows installers need a rising three-part version. With the update signing key, desktop
       # builds also write a signed updater bundle, which the release job lists in latest.json (in-app updates). Only
