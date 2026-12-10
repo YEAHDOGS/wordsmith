@@ -205,7 +205,7 @@
 <svelte:window {onkeydown} />
 
 <!-- Inert behind the Mini Scribe strip, so keyboard focus can't wander into the hidden app -->
-<div class="flex h-dvh w-full overflow-hidden bg-app text-ink" inert={mini.on}>
+<div class="flex h-full w-full overflow-hidden bg-app text-ink" inert={mini.on}>
   <aside class="hidden w-16 shrink-0 border-r border-line md:block lg:w-64 ultrawide:w-72 tv:w-80">
     <div class="h-full lg:hidden"><Sidebar compact bind:gardenMode /></div>
     <div class="hidden h-full lg:block"><Sidebar bind:gardenMode /></div>
@@ -293,7 +293,7 @@
   </div>
 
   {#if ui.drawerOpen}
-    <div class="fixed inset-0 z-40 flex lg:hidden">
+    <div class="fixed inset-0 z-40 flex pt-[env(safe-area-inset-top)] lg:hidden">
       <button class="absolute inset-0 bg-scrim" aria-label="Close navigation" onclick={() => (ui.drawerOpen = false)} in:fade={{ duration: 220 }} out:fade={{ duration: 180 }}></button>
       <div class="relative h-full w-72 max-w-[85vw] border-r border-line" in:fly={DRAWER_IN} out:fly={DRAWER_OUT}>
         <Sidebar bind:gardenMode />
@@ -304,7 +304,7 @@
   <!-- Scribe keeps listening while you move around: this pill says so on every other page and leads back to it.
        It floats over the top-right corner of the page, clear of the bottom nav and the composer. -->
   {#if scribe.listening && route.view !== 'scribe'}
-    <button class="spring press fixed top-14 right-2 z-30 flex items-center gap-2 border border-accent bg-accent-soft px-2.5 py-1.5 text-xs text-ink sm:top-16 sm:right-4 tv:top-24 tv:text-lg"
+    <button class="spring press fixed top-[calc(3.5rem+env(safe-area-inset-top))] right-2 z-30 flex items-center gap-2 border border-accent bg-accent-soft px-2.5 py-1.5 text-xs text-ink sm:top-[calc(4rem+env(safe-area-inset-top))] sm:right-4 tv:top-24 tv:text-lg"
       aria-label={SCRIBE_TEXT.pill} title={SCRIBE_TEXT.pill} onclick={() => router.go('scribe')} transition:scale={PILL}>
       <span class="live-dot size-2 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><Mic class="size-3.5 shrink-0" />
       <!-- A ticket just written takes over the pill for a moment; otherwise it shows your words as you speak -->
@@ -321,7 +321,7 @@
 
   <!-- The recorder keeps going too: same corner, leading back to Scribe -->
   {#if recorder.recording && route.view !== 'scribe' && route.view !== 'tapes'}
-    <button class="spring press fixed top-14 right-2 z-30 flex items-center gap-2 border border-accent bg-accent-soft px-2.5 py-1.5 text-xs text-ink sm:top-16 sm:right-4 tv:top-24 tv:text-lg"
+    <button class="spring press fixed top-[calc(3.5rem+env(safe-area-inset-top))] right-2 z-30 flex items-center gap-2 border border-accent bg-accent-soft px-2.5 py-1.5 text-xs text-ink sm:top-[calc(4rem+env(safe-area-inset-top))] sm:right-4 tv:top-24 tv:text-lg"
       aria-label={SCRIBE_TEXT.recorder.pill} title={SCRIBE_TEXT.recorder.pill} onclick={() => router.go('scribe')} transition:scale={PILL}>
       <span class="live-dot size-2 shrink-0 rounded-full bg-accent" aria-hidden="true"></span>
       <span>{SCRIBE_TEXT.recorder.recordingShort}</span>

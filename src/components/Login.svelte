@@ -105,7 +105,7 @@
     placeholder={TEXT.betaLabel} aria-label={TEXT.betaLabel} class="{INPUT_CLASS} {extraClass}" />
 {/snippet}
 
-<main class="relative flex h-dvh w-full flex-col overflow-hidden bg-app text-ink">
+<main class="relative flex h-full w-full flex-col overflow-hidden bg-app text-ink">
   <!-- The spine: one continuous 1px line the whole page hangs from -->
   <div class="spine-line pointer-events-none absolute inset-y-0 left-1/2 w-px bg-line" aria-hidden="true"></div>
 

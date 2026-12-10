@@ -56,7 +56,7 @@
 
 <!-- Splash, sign-in, app and the Privacy Policy share one grid cell: the leaving screen fades out on top of the arriving one, never below it.
      The policy comes first so /privacy reads the same signed in or out. -->
-<div class="grid h-dvh w-full overflow-hidden bg-app">
+<div class="grid h-dvh w-full grid-rows-1 overflow-hidden bg-app pt-[env(safe-area-inset-top)]">
   {#if privacy.open}
     <!-- Loaded on demand: few visits read the policy, and its text is a tenth of the app -->
     <div class="col-start-1 row-start-1 min-h-0" in:fade={SCREEN_IN} out:fade={SCREEN_OUT}>

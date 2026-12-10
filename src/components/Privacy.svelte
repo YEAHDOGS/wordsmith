@@ -33,7 +33,7 @@
   }
 </script>
 
-<main class="relative flex h-dvh w-full flex-col overflow-hidden bg-app text-ink">
+<main class="relative flex h-full w-full flex-col overflow-hidden bg-app text-ink">
   <header class="relative z-10 flex items-center justify-between gap-3 border-b border-line bg-app px-4 py-3 short:py-2 sm:px-8">
     <a href={DOGS_URL} target="_blank" rel="noopener noreferrer" class="group flex items-center gap-2.5" aria-label="DOGS (dogs.red)">
       <img src={logo} alt="DOGS logo" class="size-8 short:size-6 object-contain spring group-hover:rotate-12" />

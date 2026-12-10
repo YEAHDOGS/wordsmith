@@ -165,7 +165,7 @@
   {@const kind = attachmentKind(current.type)}
   {@const lead = caption?.(current) ?? ''}
   <!-- data-lightbox tells the note dialog not to close on Escape while this is open -->
-  <div data-lightbox class="fixed inset-0 z-50 flex flex-col bg-scrim" transition:fade={{ duration: OVERLAY_MS }} role="dialog" aria-modal="true" aria-label="Media: {current.name}">
+  <div data-lightbox class="fixed inset-0 z-50 flex flex-col bg-scrim pt-[env(safe-area-inset-top)]" transition:fade={{ duration: OVERLAY_MS }} role="dialog" aria-modal="true" aria-label="Media: {current.name}">
     <header class="flex shrink-0 items-center gap-1 border-b border-line bg-app py-1 pr-1 pl-3 sm:gap-2 sm:pl-4 tv:py-3">
       <p class="min-w-0 flex-1 truncate text-sm tv:text-xl">
         {#if lead}<span class="font-semibold">{lead}</span><span class="text-ink-faint"> · </span>{/if}<span class={lead ? 'text-ink-muted' : ''}>{current.name}</span>
