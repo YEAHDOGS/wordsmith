@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   // The guided tour (state in src/lib/tour.svelte.js, words in tour.json): a card that walks through each part of
   // wordsmith while the app behind it moves to that part, so you see what it describes. It doesn't block the page:
   // look around, then carry on. Arrow keys (with the card focused) and the buttons step through it, Escape closes it.
@@ -43,7 +44,8 @@
   // Each step shows its page behind the card. Projects show the sidebar's first one, or Features while there are none.
   $effect(() => {
     const view = step.view;
-    const project = view === 'project' ? projectOrder.sort(store.projects, store.notes)[0] : null;
+    // untrack the notes: an edit synced mid-step must not swap the project behind the card.
+    const project = view === 'project' ? untrack(() => projectOrder.sort(store.projects, store.notes))[0] : null;
     if (view === 'project') router.replace(project ? 'project' : 'features', project?.id ?? '');
     else router.replace(view);
   });

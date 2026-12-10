@@ -79,6 +79,8 @@
   const FOOTER_BUTTON = 'spring press relative flex size-9 tv:size-12 items-center justify-center hover:bg-surface-raised';
   // Reorganizing: a drag near the list's top or bottom edge scrolls it this many px per frame.
   const DRAG_EDGE_PX = 24;
+  // The grips slide in from the left when reorganizing starts.
+  const GRIP_SLIDE = /** @type {const} */ ({ axis: 'x', duration: 150 });
   const DRAG_SCROLL_PX = 6;
   /** Arrow key on a project's grip -> how far it moves. */
   const MOVE_KEYS = { ArrowUp: -1, ArrowDown: 1 };
@@ -179,14 +181,24 @@
     requestAnimationFrame(dragFrame);
   }
 
-  /** @param {PointerEvent} event */
+  /** A move with no button held means the release happened outside the window: the drag ends there. @param {PointerEvent} event */
   function followDrag(event) {
-    if (draggingProject && event.pointerId === dragPointer) dragY = event.clientY;
+    if (!draggingProject || event.pointerId !== dragPointer) return;
+    if (!event.buttons) {
+      stopDrag();
+      return;
+    }
+    dragY = event.clientY;
   }
 
   /** @param {PointerEvent} event */
   function endDrag(event) {
-    if (event.pointerId === dragPointer) draggingProject = '';
+    if (event.pointerId === dragPointer) stopDrag();
+  }
+
+  function stopDrag() {
+    draggingProject = '';
+    dragPointer = -1;
   }
 
   /** Each frame of a drag: scroll near the list's edges, then place the row under the pointer. */
@@ -244,7 +256,7 @@
   const lit = (item) => active(item.view) || (Boolean(item.also) && active(item.also ?? ''));
 </script>
 
-<svelte:window onpointermove={followDrag} onpointerup={endDrag} onpointercancel={endDrag} />
+<svelte:window onpointermove={followDrag} onpointerup={endDrag} onpointercancel={endDrag} onblur={() => draggingProject && stopDrag()} />
 
 <nav class="flex h-full min-h-0 flex-col bg-app" aria-label="Main">
   <!-- HEADER_HEIGHT matches TopBar's header, so the two bottom borders form one line across the screen -->
@@ -320,7 +332,7 @@
           <button class="spring flex shrink-0 cursor-grab touch-none items-center pl-2 text-ink-faint hover:text-accent focus-visible:text-accent active:cursor-grabbing"
             aria-label="Move {project.name}, {index + 1} of {projects.length}. Use the arrow keys" title="Drag to reorder"
             onpointerdown={(event) => startDrag(event, project.id)} onkeydown={(event) => gripKey(event, project.id, index)}
-            transition:slide={{ axis: 'x', duration: 150 }}>
+            transition:slide={GRIP_SLIDE}>
             <GripVertical class="size-4" />
           </button>
         {/if}

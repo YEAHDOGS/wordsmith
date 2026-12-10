@@ -12,12 +12,17 @@ const PAGE_IN = { y: 10, duration: 260, delay: 60, easing: quintOut };
 const PAGE_OUT = { duration: 120, easing: cubicIn };
 const REDUCED_FADE_MS = 120;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
-/** When a page has finished sliding in: heavy lists (DeferredList.svelte) wait for it, so the slide never stutters. */
-export const PAGE_SETTLE_MS = Math.max(PAGE_IN.delay + PAGE_IN.duration, CAROUSEL_MS);
+/** When a page has finished sliding in (or fading, with reduced motion): heavy lists (DeferredList.svelte) wait for it, so the slide never stutters. */
+const PAGE_SETTLE_MS = REDUCED_MOTION.matches ? REDUCED_FADE_MS : Math.max(PAGE_IN.delay + PAGE_IN.duration, CAROUSEL_MS);
 
 /** The current move: how many board widths the strip travels, signed (+ = down the list). 0 = not a carousel move. */
 const move = { boards: 0 };
 let shown = '';
+/** When the current page's entrance ends (performance.now() time). */
+let settlesAt = 0;
+
+/** How long until the page on screen has finished coming in: 0 for a change inside a page, like a project's tabs. */
+export const untilPageSettles = () => Math.max(0, settlesAt - performance.now());
 
 /**
  * Records a page change before the DOM swaps pages; call from `$effect.pre` with the new page key.
@@ -29,6 +34,7 @@ export function pageChange(key, store) {
   const from = order.indexOf(shown);
   const to = order.indexOf(key);
   shown = key;
+  settlesAt = performance.now() + PAGE_SETTLE_MS;
   const fromProject = from >= 0 && order[from].startsWith('project/');
   const toProject = to >= 0 && order[to].startsWith('project/');
   if (!fromProject || !toProject || from === to) {
