@@ -145,10 +145,11 @@
       <span class="ml-auto hidden lg:inline">{TEXT.keys}</span>
     </div>
 
-    <div class="relative grid flex-1">
+    <!-- One column that may shrink below its content (minmax 0): a nowrap history line or a long word must wrap or truncate, never widen the card past the screen -->
+    <div class="relative grid flex-1 grid-cols-[minmax(0,1fr)]">
       {#if current}
         {#key current.note.id}
-          <article class="col-start-1 row-start-1 flex touch-pan-y flex-col gap-4 border border-line p-4 sm:p-6 tv:p-10 {TINT_BG[current.note.color] || TINT_BG.default}"
+          <article class="col-start-1 row-start-1 flex min-w-0 touch-pan-y flex-col break-words [overflow-wrap:anywhere] gap-4 border border-line p-4 sm:p-6 tv:p-10 {TINT_BG[current.note.color] || TINT_BG.default}"
             style:translate="{swipe}px 0" onpointerdown={ondown} onpointermove={onmove} onpointerup={onup} onpointercancel={onup}
             in:fly={{ x: direction * SLIDE_PX, duration: 260, easing: backOut }} out:fade={CARD_OUT} aria-live="polite">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tv:text-base">
@@ -167,14 +168,14 @@
               <div class="grid gap-px border border-line bg-line">
                 {#each current.options as option (option.key)}
                   <button class="spring press flex items-start gap-3 bg-surface px-3 py-2.5 text-left text-sm hover:bg-surface-raised tv:text-xl" aria-label={fill(TEXT.pick, { key: option.key })} onclick={() => reply(option.text)}>
-                    <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span>{option.text}
+                    <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span><span class="min-w-0 flex-1">{option.text}</span>
                   </button>
                 {/each}
               </div>
             {/if}
             {#if current.note.status}<p class="border-l-2 border-progress pl-2 text-sm text-ink-muted">{current.note.status}</p>{/if}
             {#each current.note.pull_requests.filter((/** @type {any} */ pr) => pr.state === 'open') as pr (pr.url)}
-              <a class="spring inline-flex items-center gap-1.5 self-start font-mono text-xs text-progress hover:underline tv:text-base" href={pr.url} target="_blank" rel="noopener noreferrer"><GitPullRequest class="size-3.5" />{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</a>
+              <a class="spring inline-flex max-w-full items-center gap-1.5 self-start font-mono text-xs text-progress hover:underline tv:text-base" href={pr.url} target="_blank" rel="noopener noreferrer"><GitPullRequest class="size-3.5 shrink-0" />{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</a>
             {/each}
             {#if recent.length}
               <ul class="mt-auto flex flex-col gap-1 border-t border-line pt-3 font-mono text-[0.6875rem] text-ink-faint tv:text-sm">
