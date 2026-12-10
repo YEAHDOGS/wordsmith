@@ -1,0 +1,68 @@
+// How the sidebar lists projects, on this device: by recent activity (a project jumps to the top whenever it or one of
+// its notes changes), in the owner's own dragged order, or A-Z. Settings → Appearance picks the mode; the sidebar's
+// reorganize button switches to the custom order and lets the rows be dragged. The page carousel and Needs you follow
+// the same order (src/lib/nav-order.js).
+
+const MODE_KEY = 'ws_project_order';
+const CUSTOM_KEY = 'ws_project_custom_order';
+export const PROJECT_ORDERS = /** @type {const} */ (['recent', 'custom', 'name']);
+const DEFAULT_MODE = 'recent';
+
+/** @param {string} key @param {any} fallback */
+function readJson(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const byName = (/** @type {any} */ a, /** @type {any} */ b) => a.name.localeCompare(b.name);
+
+class ProjectOrder {
+  /** @type {'recent' | 'custom' | 'name'} */
+  mode = $state(/** @type {any} */ (PROJECT_ORDERS.includes(/** @type {any} */ (localStorage.getItem(MODE_KEY))) ? localStorage.getItem(MODE_KEY) : DEFAULT_MODE));
+  /** Project ids in the owner's order; projects not in it follow, A-Z. @type {string[]} */
+  custom = $state(/** @type {string[]} */ ((() => {
+    const saved = readJson(CUSTOM_KEY, []);
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
+  })()));
+
+  /** @param {'recent' | 'custom' | 'name'} mode */
+  setMode(mode) {
+    if (!PROJECT_ORDERS.includes(mode)) return;
+    this.mode = mode;
+    localStorage.setItem(MODE_KEY, mode);
+  }
+
+  /** Saves a custom order and switches to it. @param {string[]} ids */
+  setCustom(ids) {
+    this.custom = ids;
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(ids));
+    this.setMode('custom');
+  }
+
+  /**
+   * Live projects in the chosen order.
+   * @param {any[]} projects
+   * @param {any[]} notes
+   */
+  sort(projects, notes) {
+    const live = projects.filter((project) => !project.deleted_at);
+    if (this.mode === 'name') return live.sort(byName);
+    if (this.mode === 'custom') {
+      const rank = new Map(this.custom.map((id, index) => [id, index]));
+      const end = rank.size;
+      return live.sort((a, b) => (rank.get(a.id) ?? end) - (rank.get(b.id) ?? end) || byName(a, b));
+    }
+    /** @type {Map<string, number>} */
+    const latest = new Map(live.map((project) => [project.id, project.updated_at || 0]));
+    for (const note of notes) {
+      const seen = latest.get(note.project_id);
+      if (seen !== undefined && note.updated_at > seen) latest.set(note.project_id, note.updated_at);
+    }
+    return live.sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0) || byName(a, b));
+  }
+}
+
+export const projectOrder = new ProjectOrder();

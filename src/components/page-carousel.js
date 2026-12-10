@@ -12,6 +12,8 @@ const PAGE_IN = { y: 10, duration: 260, delay: 60, easing: quintOut };
 const PAGE_OUT = { duration: 120, easing: cubicIn };
 const REDUCED_FADE_MS = 120;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
+/** When a page has finished sliding in: heavy lists (DeferredList.svelte) wait for it, so the slide never stutters. */
+export const PAGE_SETTLE_MS = Math.max(PAGE_IN.delay + PAGE_IN.duration, CAROUSEL_MS);
 
 /** The current move: how many board widths the strip travels, signed (+ = down the list). 0 = not a carousel move. */
 const move = { boards: 0 };
@@ -20,7 +22,7 @@ let shown = '';
 /**
  * Records a page change before the DOM swaps pages; call from `$effect.pre` with the new page key.
  * @param {string} key `notes`, `project/<id>`, `settings`...
- * @param {{ projects: any[], labels: any[] }} store
+ * @param {{ projects: any[], labels: any[], notes: any[] }} store
  */
 export function pageChange(key, store) {
   const order = navOrder(store);
