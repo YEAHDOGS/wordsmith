@@ -3,7 +3,7 @@
 import { MAX_DIAGRAMS, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, cleanRow, isId, newRow } from '../../src/lib/models.js';
 import { layout, liveEdges, toMermaid } from '../../src/lib/diagram.js';
 import { resolveProject } from './agent.js';
-import { HttpError } from './http.js';
+import { HttpError, quoted } from './http.js';
 import { toApi, upsertStatement } from './rows.js';
 
 const BAD_REQUEST = 400;
@@ -70,7 +70,7 @@ function mergeEdges(nodes, current, incoming) {
   const find = (/** @type {unknown} */ ref) => {
     const text = String(ref ?? '').trim().toLowerCase();
     const node = nodes.find((candidate) => candidate.id === ref) ?? nodes.find((candidate) => String(candidate.title ?? '').trim().toLowerCase() === text);
-    if (!node) throw new HttpError(BAD_REQUEST, `No node "${ref}" for an edge: use a node id or its exact title`);
+    if (!node) throw new HttpError(BAD_REQUEST, `No node ${quoted(ref)} for an edge: use a node id or its exact title`);
     return node.id;
   };
   // Pairs this request has already named: a second arrow the same way would silently overwrite the first one's label.
@@ -80,7 +80,7 @@ function mergeEdges(nodes, current, incoming) {
     const from = find(raw.from);
     const to = find(raw.to);
     const pair = `${from}>${to}`;
-    if (sent.has(pair)) throw new HttpError(BAD_REQUEST, `Two edges from "${raw.from}" to "${raw.to}": two boxes take one arrow in each direction. Put both in one label, e.g. "reads / writes"`);
+    if (sent.has(pair)) throw new HttpError(BAD_REQUEST, `Two edges from ${quoted(raw.from)} to ${quoted(raw.to)}: two boxes take one arrow in each direction. Put both in one label, e.g. "reads / writes"`);
     sent.add(pair);
     const known = edges.find((edge) => edge.id === raw.id) ?? edges.find((edge) => edge.from === from && edge.to === to);
     if (known) {

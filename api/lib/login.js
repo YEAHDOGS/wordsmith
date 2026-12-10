@@ -2,7 +2,7 @@
 // Pages shown outside a normal login (device confirmation, errors) are rendered by the SPA from query params.
 import { readCookie } from './auth.js';
 import { hmacSha256, sameSecret } from './crypto.js';
-import { HttpError } from './http.js';
+import { HttpError, quoted } from './http.js';
 import { configuredProviders } from './oauth.js';
 import { APP_HOST, SHORT_HOSTS } from '../../src/lib/models.js';
 
@@ -86,7 +86,7 @@ export async function signupAllowed(request, env) {
 
 /** Throws 404 unless the provider exists and has credentials. @param {Record<string, any>} env @param {string} provider */
 export function assertProvider(env, provider) {
-  if (!configuredProviders(env).includes(provider)) throw new HttpError(404, `Sign-in with ${provider} is not set up`);
+  if (!configuredProviders(env).includes(provider)) throw new HttpError(404, `Sign-in with ${quoted(provider)} is not set up`);
 }
 
 /** Loads an unexpired OAuth state row. @param {Record<string, any>} env @param {string | null} state */

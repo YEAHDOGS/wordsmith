@@ -1,7 +1,7 @@
 // Agent-facing reads and writes behind /api/v1. Agents authenticate with a personal API token.
 import { DEFAULT_COLUMNS, DIFFICULTY_LABELS, FEATURES_SCOPE, FEATURE_STATES, MAX_DIFFICULTY, MAX_TITLE, MAX_PROJECTS, STATE_LABELS, cleanRow, columnOf, isId, newRow, parsePullRequestUrl, projectKey } from '../../src/lib/models.js';
 import { presentAttachment } from './attachments.js';
-import { HttpError } from './http.js';
+import { HttpError, quoted } from './http.js';
 import { refreshPullRequests } from './github.js';
 import { saveNotes } from './notes.js';
 import { safeJson, toApi } from './rows.js';
@@ -41,7 +41,7 @@ export async function resolveProject(env, userId, ref) {
   // non-ASCII names the migration's SQL backfill folded A-Z only.
   const { results } = await env.DB.prepare('SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL').bind(userId).all();
   const named = results.find((/** @type {any} */ project) => projectKey(project.name) === key);
-  if (!named) throw new HttpError(404, `No project "${ref}"`);
+  if (!named) throw new HttpError(404, `No project ${quoted(ref)}`);
   return toApi(named);
 }
 
@@ -275,7 +275,7 @@ export async function updateNote(env, userId, actor, id, input) {
     const { columns } = boardOf(maps, patch.project_id !== undefined ? patch.project_id : before.project?.id ?? null);
     const wanted = String(input.column).toLowerCase();
     const column = columns.find((entry) => entry.id === input.column || entry.name.toLowerCase() === wanted);
-    if (!column) throw new HttpError(400, `No column "${input.column}" on this board. GET /api/v1/boards lists them.`);
+    if (!column) throw new HttpError(400, `No column ${quoted(input.column)} on this board. GET /api/v1/boards lists them.`);
     Object.assign(patch, { column_id: column.id, state: column.state });
   }
   const ids = labelIds(maps, input.labels);

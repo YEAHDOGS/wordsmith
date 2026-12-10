@@ -84,3 +84,25 @@ export async function loadByIds(env, table, userId, ids) {
   }
   return found;
 }
+
+/**
+ * Of these ids, the ones another account already holds in this table. A row pushed with such an id would be new to
+ * the pusher, but the upsert leaves the other account's row alone (upsertStatement), so it must be refused rather
+ * than reported as saved.
+ * @param {Record<string, any>} env
+ * @param {keyof typeof MODELS} table
+ * @param {string} userId
+ * @param {string[]} ids
+ * @returns {Promise<Set<string>>}
+ */
+export async function takenByOthers(env, table, userId, ids) {
+  const taken = new Set();
+  const chunkSize = MAX_BIND_PARAMS - 1;
+  for (let start = 0; start < ids.length; start += chunkSize) {
+    const chunk = ids.slice(start, start + chunkSize);
+    const { results } = await env.DB.prepare(`SELECT id FROM ${table} WHERE user_id != ? AND id IN (${chunk.map(() => '?').join(', ')})`)
+      .bind(userId, ...chunk).all();
+    for (const row of results) taken.add(row.id);
+  }
+  return taken;
+}
