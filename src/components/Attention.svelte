@@ -1,6 +1,6 @@
 <script>
-  // "Needs you": one decision at a time. Only notes waiting on the owner show (attention.js): an agent's question
-  // (notes.ask, with one-key options) or work in progress with an open PR. Done, reply, snooze, open; Z undoes the last
+  // "Needs you": one decision at a time. Only yes/no or multiple-choice questions an agent asked show (attention.js,
+  // notes.ask with one-key options). Pick an option, reply, done, snooze, open; Z undoes the last
   // one. Keyboard-first on desktop; on phones the buttons sit at thumb height and a sideways swipe steps between cards.
   // The card slides with transform and opacity only, in a fixed box, so nothing around it moves.
   import { fly, fade, slide } from 'svelte/transition';
@@ -152,9 +152,7 @@
             style:translate="{swipe}px 0" onpointerdown={ondown} onpointermove={onmove} onpointerup={onup} onpointercancel={onup}
             in:fly={{ x: direction * SLIDE_PX, duration: 260, easing: backOut }} out:fade={CARD_OUT} aria-live="polite">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tv:text-base">
-              <span class="inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono uppercase tracking-wide {current.reason === 'question' ? 'border-accent text-accent' : 'border-progress text-progress'}">
-                {#if current.reason === 'question'}{TEXT.question}{:else}<GitPullRequest class="size-3" />{TEXT.review}{/if}
-              </span>
+              <span class="inline-flex items-center gap-1 border border-accent px-1.5 py-0.5 font-mono uppercase tracking-wide text-accent">{TEXT.question}</span>
               <span class="inline-flex items-center gap-1 font-semibold {DOT_TEXT[project?.color] || DOT_TEXT.default}"><Folder class="size-3" />{project?.name ?? TEXT.noProject}</span>
               {#if current.note.assignee}<span class="font-mono text-ink-muted">{current.note.assignee}</span>{/if}
               <span class="ml-auto font-mono text-ink-faint">{ago(current.note.updated_at)}</span>
@@ -163,15 +161,13 @@
             <h2 class="text-fluid-lg font-bold leading-tight tracking-tight">{current.note.title || 'Untitled'}</h2>
 
             {#if current.question}<p class="whitespace-pre-wrap text-fluid-base text-ink">{current.question}</p>{/if}
-            {#if current.options.length}
-              <div class="grid gap-px border border-line bg-line">
-                {#each current.options as option (option.key)}
-                  <button class="spring press flex items-start gap-3 bg-surface px-3 py-2.5 text-left text-sm hover:bg-surface-raised tv:text-xl" aria-label={fill(TEXT.pick, { key: option.key })} onclick={() => reply(option.text)}>
-                    <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span>{option.text}
-                  </button>
-                {/each}
-              </div>
-            {/if}
+            <div class="grid gap-px border border-line bg-line">
+              {#each current.options as option (option.key)}
+                <button class="spring press flex items-start gap-3 bg-surface px-3 py-2.5 text-left text-sm hover:bg-surface-raised tv:text-xl" aria-label={fill(TEXT.pick, { key: option.key })} onclick={() => reply(option.text)}>
+                  <span class="flex size-5 shrink-0 items-center justify-center border border-line-strong font-mono text-xs tv:size-8 tv:text-base">{option.key}</span>{option.text}
+                </button>
+              {/each}
+            </div>
             {#if current.note.status}<p class="border-l-2 border-progress pl-2 text-sm text-ink-muted">{current.note.status}</p>{/if}
             {#each current.note.pull_requests.filter((/** @type {any} */ pr) => pr.state === 'open') as pr (pr.url)}
               <a class="spring inline-flex items-center gap-1.5 self-start font-mono text-xs text-progress hover:underline tv:text-base" href={pr.url} target="_blank" rel="noopener noreferrer"><GitPullRequest class="size-3.5" />{pr.repo}#{pr.number}{pr.title ? ` ${pr.title}` : ''}</a>

@@ -101,9 +101,11 @@ export async function onRequestPost(context) {
     if (table === 'notes') {
       const changes = [];
       for (const row of incoming) {
+        const before = existing.get(row.id) ?? null;
         try {
-          cleanRow('notes', row);
-          changes.push({ before: existing.get(row.id) ?? null, patch: row });
+          // Same rule as saveNotes: an ask the note already holds is not checked again, a new one is.
+          cleanRow('notes', before && row.ask === before.ask ? { ...row, ask: undefined } : row);
+          changes.push({ before, patch: row });
         } catch (error) {
           rejected.push({ id: row.id, error: /** @type {Error} */ (error).message });
         }

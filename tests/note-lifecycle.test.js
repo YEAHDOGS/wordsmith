@@ -75,3 +75,42 @@ test('notes survive edit, archive, trash and restore; purged notes cannot be res
     assert.equal(current.body, '');
   } finally { db.close(); }
 });
+
+test('a new ask must be yes/no or multiple choice; an old free-text ask does not block later edits', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    for (const file of readdirSync(MIGRATIONS).filter((file) => file.endsWith('.sql')).sort()) {
+      db.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8'));
+    }
+    db.prepare('INSERT INTO users (id, created_at) VALUES (?, ?)').run(OWNER, Date.now());
+    const env = { DB: {
+      prepare(sql) {
+        return { bind(...values) {
+          const statement = db.prepare(sql);
+          return { run: async () => statement.run(...values), all: async () => ({ results: statement.all(...values) }), first: async () => statement.get(...values) ?? null };
+        } };
+      },
+      async batch(statements) {
+        db.exec('BEGIN');
+        try {
+          const results = [];
+          for (const statement of statements) results.push(await statement.all());
+          db.exec('COMMIT');
+          return results;
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+      },
+    } };
+    const read = () => toApi(db.prepare('SELECT * FROM notes WHERE id = ?').get('ask-note'));
+    await saveNotes(env, OWNER, ACTOR, [{ before: null, patch: { id: 'ask-note', title: 'Needs a decision' } }]);
+    // A free-text ask stored before the rule, written straight to the table.
+    db.prepare("UPDATE notes SET ask = 'What do you think?' WHERE id = 'ask-note'").run();
+    const legacy = read();
+    await saveNotes(env, OWNER, ACTOR, [{ before: legacy, patch: { ...legacy, body: 'edited in the app' } }]);
+    assert.equal(read().body, 'edited in the app');
+    await assert.rejects(saveNotes(env, OWNER, ACTOR, [{ before: read(), patch: { ask: 'Any thoughts?' } }]), { status: 400 });
+    await saveNotes(env, OWNER, ACTOR, [{ before: read(), patch: { ask: 'Merge it?\n1. Yes\n2. No' } }]);
+    assert.equal(read().ask, 'Merge it?\n1. Yes\n2. No');
+    await saveNotes(env, OWNER, ACTOR, [{ before: read(), patch: { ask: '' } }]);
+    assert.equal(read().ask, '');
+  } finally { db.close(); }
+});

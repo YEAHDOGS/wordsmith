@@ -10,9 +10,15 @@ export const PR_STATES = ['open', 'merged', 'closed'];
 // Card and label tints. Each maps to a --color-tint-* token in src/styles/theme.css.
 export const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 export const PROVIDERS = ['github', 'google', 'apple'];
-// The Needs you page (agent questions and the review queue, one card at a time). false hides it: no navigation entry,
+// The Needs you page (agent questions, one card at a time). false hides it: no navigation entry,
 // and its address opens All notes, while its data and the agent API (ask, snooze) keep working.
 export const NEEDS_YOU_ENABLED = true;
+// Needs you holds only yes/no or multiple-choice questions. An ask (notes.ask) is the question, then its one-key
+// answers on lines of their own, "1. ..." to "9. ...", at least MIN_ASK_OPTIONS of them. Every write of ask (the
+// agent API, MCP, sync) goes through cleanRow below, which refuses any other shape; '' clears it.
+export const MIN_ASK_OPTIONS = 2;
+const ASK_OPTION = /^\s*([1-9])[.)]\s+(.+)$/;
+export const ASK_RULE = 'ask must be a yes/no or multiple-choice question: the question, then at least two options on lines of their own as "1. ...", "2. ..." (for yes/no, "1. Yes" and "2. No"). Send "" to clear it.';
 // Free trial and plans. New accounts get TRIAL_DAYS of full access from when they signed up, then every route but
 // sign-in and sign-out answers 402 with TRIAL_ENDED until the account holds a plan: a DOGS membership on Buy Me a
 // Coffee (the memberships table, kept by api/functions/api/webhooks/bmc.js), or one given by hand (users.access =
@@ -307,8 +313,8 @@ export const MODELS = {
     priority: { type: 'int', min: 0, max: MAX_LEGACY_PRIORITY, default: 0 },
     // Manual order from hold-and-drag. Lower sorts first; null = never placed by hand (fall back to the active sort).
     position: { type: 'real', nullable: true, default: null },
-    // An agent's open question to the owner ("Needs you"). Lines "1. ..." to "9. ..." are one-key options.
-    ask: { type: 'text', max: MAX_STATUS, default: '' },
+    // An agent's open question to the owner ("Needs you"): yes/no or multiple choice only (ASK_RULE, parseAsk).
+    ask: { type: 'ask', max: MAX_STATUS, default: '' },
     // Hidden from "Needs you" until this time (ms). Set by the owner in the app; agents can't snooze.
     snoozed_until: { type: 'real', nullable: true, default: null },
     pull_requests: { type: 'prs', max: MAX_PRS_PER_NOTE, default: [] },
@@ -477,6 +483,13 @@ function cleanEdges(name, value) {
  * @param {any} value
  */
 function cleanField(name, rule, value) {
+  if (rule.type === 'ask') {
+    if (typeof value !== 'string') throw new Error(`${name} must be text`);
+    if (value.length > rule.max) throw new Error(`${name} is longer than ${rule.max} characters`);
+    if (!value.trim()) return '';
+    if (!isChoiceAsk(value)) throw new Error(ASK_RULE);
+    return value.trim();
+  }
   if (rule.type === 'text') {
     if (typeof value !== 'string') throw new Error(`${name} must be text`);
     if (value.length > rule.max) throw new Error(`${name} is longer than ${rule.max} characters`);
@@ -520,6 +533,25 @@ function cleanField(name, rule, value) {
       merged_at: Number.isFinite(pr.merged_at) ? pr.merged_at : null,
     };
   });
+}
+
+/**
+ * Splits an ask into its question and its one-key options ("1. ..." lines). One option per digit, the first one
+ * written: the digit is the key the owner presses.
+ * @param {string} ask
+ * @returns {{ question: string, options: { key: string, text: string }[] }}
+ */
+export function parseAsk(ask) {
+  const lines = ask.split('\n');
+  const options = lines.map((line) => ASK_OPTION.exec(line)).filter((match) => match !== null).map((match) => ({ key: match[1], text: match[2].trim() }))
+    .filter((option, index, all) => all.findIndex((other) => other.key === option.key) === index);
+  return { question: lines.filter((line) => !ASK_OPTION.test(line)).join('\n').trim(), options };
+}
+
+/** True when an ask is a question with at least MIN_ASK_OPTIONS one-key answers: the only kind Needs you holds. @param {string} ask */
+export function isChoiceAsk(ask) {
+  const { question, options } = parseAsk(ask);
+  return question.length > 0 && options.length >= MIN_ASK_OPTIONS;
 }
 
 /**
