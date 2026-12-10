@@ -1,0 +1,17 @@
+{
+  "title": "Webhooks",
+  "hint": "wordsmith calls these addresses the moment you write a note yourself: a new one, an answer, an edit. An agent can start at once instead of checking on a timer. Only the note's id is sent, never its text.",
+  "name": "Name, like t3 code",
+  "url": "Address to call (https://…)",
+  "add": "Add",
+  "secretOnce": "Signing secret, for a receiver that checks signatures. Copy it now. It is shown only once.",
+  "signature": "Every call carries X-Wordsmith-Signature: sha256= and the HMAC-SHA256 of the body, keyed with this whole secret (whsec_ included). Drop a call whose at is old or whose delivery id you have seen.",
+  "copy": "Copy",
+  "copied": "Copied",
+  "remove": "Remove",
+  "none": "No webhooks yet.",
+  "never": "nothing sent yet",
+  "delivered": "delivered",
+  "refused": "refused ({status})",
+  "noAnswer": "no answer"
+}

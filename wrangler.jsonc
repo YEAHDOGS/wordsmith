@@ -9,6 +9,10 @@
   // Every deploy builds the web app first, so dist/ is never stale or missing whatever the Builds build command is.
   "build": { "command": "npm run build", "cwd": ".", "watch_dir": "src" },
   "compatibility_date": "2026-10-27",
+  // Every outgoing fetch goes out over the public internet, never straight to an origin in our own zone past its WAF
+  // and Access. Webhook addresses are typed by people (api/lib/webhooks.js); everything else it calls is GitHub, Apple
+  // and Google. Previews and env.preview inherit it.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   // Production answers on four custom domains. OAuth providers only accept callbacks on wordsmith.dogs.red, so the app
   // sends the short names on to it (SHORT_HOSTS in src/lib/models.js: src/main.js for pages, api/worker.js for /api
   // and /n). workers.dev stays off for the same reason. Every domain here must be in SHORT_HOSTS or be wordsmith.dogs.red.

@@ -5,6 +5,7 @@ import { POSITION_STEP, TOP_LIMIT, topPosition } from '../../src/lib/order.js';
 import { HttpError } from './http.js';
 import { upsertStatement } from './rows.js';
 import { settleTrash } from './trash.js';
+import { ownerEvents, sendWebhooks } from './webhooks.js';
 
 // Autosave sends many small edits; only one "edited" event is logged per note per window.
 const EDIT_EVENT_WINDOW_MS = 600_000;
@@ -81,12 +82,14 @@ function lifecycle(before, after, now, actor) {
  * @param {string} userId
  * @param {Actor} actor
  * @param {{ before: Record<string, any> | null, patch: Record<string, any>, extraEvents?: { type: string, data: Record<string, any> }[] }[]} changes
+ * @param {(promise: Promise<any>) => void} [background] the request's waitUntil: with it, the person's own writes are announced to their webhooks once saved
  * @returns {Promise<Record<string, any>[]>} saved notes, API shaped
  */
-export async function saveNotes(env, userId, actor, changes) {
+export async function saveNotes(env, userId, actor, changes, background) {
   const now = Date.now();
   const statements = [];
   const saved = [];
+  const logged = [];
   // A new note that comes without a position (the agent API, an old app build) goes on top of the queue, like one
   // made in the app (src/lib/order.js). One small read, and only when this save creates such a note.
   let top = null;
@@ -135,12 +138,16 @@ export async function saveNotes(env, userId, actor, changes) {
     if (upsert) statements.push(upsert);
     for (const event of events) {
       const who = /** @type {any} */ (event).actor ?? actor;
+      const eventId = crypto.randomUUID();
       statements.push(env.DB.prepare('INSERT INTO note_events (id, user_id, note_id, type, actor_type, actor_name, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(crypto.randomUUID(), userId, after.id, event.type, who.type, who.name, JSON.stringify(event.data), now));
+        .bind(eventId, userId, after.id, event.type, who.type, who.name, JSON.stringify(event.data), now));
+      logged.push({ id: eventId, type: event.type, actorType: who.type, note: after, at: now });
     }
     const { user_id: _owner, ...apiRow } = after;
     saved.push(apiRow);
   }
   if (statements.length) await env.DB.batch(statements);
+  const announced = ownerEvents(logged);
+  if (background && announced.length) background(sendWebhooks(env, userId, announced).catch(() => {}));
   return saved;
 }

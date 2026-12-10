@@ -51,6 +51,8 @@ import * as mcp from './functions/api/mcp.js';
 import * as scribe from './functions/api/scribe.js';
 import * as dataExport from './functions/api/export.js';
 import * as bmcWebhook from './functions/api/webhooks/bmc.js';
+import * as hooks from './functions/api/hooks/index.js';
+import * as hook from './functions/api/hooks/[id].js';
 import * as sharedNote from './functions/n/[id].js';
 import { APP_HOST, SHARE_PATH, SHORT_HOSTS } from '../src/lib/models.js';
 
@@ -79,6 +81,8 @@ const ROUTES = [
   ['/api/auth/:provider/callback', authCallback, false],
   ['/api/tokens', tokens, false],
   ['/api/tokens/:id', token, false],
+  ['/api/hooks', hooks, false],
+  ['/api/hooks/:id', hook, false],
   ['/api/prs/refresh', prsRefresh, false],
   ['/api/github/webhook', githubWebhook, false],
   ['/api/webhooks/bmc', bmcWebhook, false],
