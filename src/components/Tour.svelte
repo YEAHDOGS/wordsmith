@@ -16,7 +16,7 @@
   import { store } from '../lib/store.svelte.js';
   import { apiUrl } from '../lib/api.js';
   import { fill } from '../lib/fill.js';
-  import { byName } from '../lib/nav-order.js';
+  import { projectOrder } from '../lib/project-order.svelte.js';
   import { NEEDS_YOU_ENABLED } from '../lib/models.js';
   import TEXT from './tour.json';
 
@@ -40,10 +40,10 @@
   /** @param {number} ms */
   const motion = (ms) => (REDUCED_MOTION.matches ? 0 : ms);
 
-  // Each step shows its page behind the card. Projects show the first one (A-Z), or Features while there are none.
+  // Each step shows its page behind the card. Projects show the sidebar's first one, or Features while there are none.
   $effect(() => {
     const view = step.view;
-    const project = view === 'project' ? byName(store.projects)[0] : null;
+    const project = view === 'project' ? projectOrder.sort(store.projects, store.notes)[0] : null;
     if (view === 'project') router.replace(project ? 'project' : 'features', project?.id ?? '');
     else router.replace(view);
   });

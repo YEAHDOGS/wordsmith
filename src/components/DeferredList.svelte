@@ -1,21 +1,25 @@
 <script>
   // A heavy list (the note grid, a feature board) mounts only once its page has slid in. Drawing a few hundred cards
   // blocks the browser for a moment; done in the same frame as the click, the tap seemed to do nothing until it was
-  // over. Now the page moves at once and a spinner holds the space; the cards then fill in with their own entrance.
+  // over. Now a big list's page moves at once and a spinner holds the space; the cards then fill in with their own
+  // entrance. Short lists draw at once, as before: they're quick, and a spinner there would only be a flash.
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { PAGE_SETTLE_MS } from './page-carousel.js';
 
-  /** @type {{ children: import('svelte').Snippet, label?: string }} */
-  let { children, label = 'Loading' } = $props();
+  /** @type {{ children: import('svelte').Snippet, count: number, label?: string }} count: how many cards the list will draw */
+  let { children, count, label = 'Loading' } = $props();
 
-  // The spinner fades in, so a short list (mounted right after the slide) never flashes one.
-  const SPINNER_IN = { duration: 200, delay: 120 };
+  // Below this many cards a list draws in the click's frame without a noticeable stall.
+  const DEFER_MIN_ITEMS = 60;
+  const SPINNER_IN = { duration: 150 };
 
-  let ready = $state(false);
+  // Decided once, at mount: a list that grows while open never swaps back to the spinner.
+  let ready = $state(count < DEFER_MIN_ITEMS);
 
   onMount(() => {
+    if (ready) return;
     let timer = 0;
     // The first frame paints the new page and starts its slide; the wait lets the slide finish before the work starts.
     const frame = requestAnimationFrame(() => {

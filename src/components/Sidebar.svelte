@@ -77,9 +77,9 @@
   // Same heights as the TopBar header (h-12 sm:h-14 tv:h-20).
   const HEADER_HEIGHT = 'h-12 sm:h-14 tv:h-20';
   const FOOTER_BUTTON = 'spring press relative flex size-9 tv:size-12 items-center justify-center hover:bg-surface-raised';
-  // Reorganizing: a drag near the list's top or bottom edge scrolls it this many px per pointer move.
+  // Reorganizing: a drag near the list's top or bottom edge scrolls it this many px per frame.
   const DRAG_EDGE_PX = 24;
-  const DRAG_SCROLL_PX = 12;
+  const DRAG_SCROLL_PX = 6;
   /** Arrow key on a project's grip -> how far it moves. */
   const MOVE_KEYS = { ArrowUp: -1, ArrowDown: 1 };
 
@@ -94,6 +94,8 @@
   let draggingProject = $state('');
   /** @type {HTMLElement | undefined} */
   let projectList = $state();
+  /** @type {HTMLButtonElement | undefined} */
+  let reorganizeButton = $state();
 
   const projects = $derived(projectOrder.sort(store.projects, store.notes));
   const labels = $derived(byName(store.labels));
@@ -145,16 +147,14 @@
     newLabel = '';
   }
 
-  /** The reorganize button: starts from the order on screen, which becomes the custom order. */
+  /** The reorganize button. Only an actual move switches to the custom order, so a look-and-leave keeps your mode. */
   function toggleReorganize() {
     reorganizing = !reorganizing;
     draggingProject = '';
-    if (!reorganizing) return;
-    projectOrder.setCustom(projects.map((project) => project.id));
-    ui.toggleFolded('projects', true);
+    if (reorganizing) ui.toggleFolded('projects', true);
   }
 
-  /** @param {string} id @param {number} to */
+  /** Moves a project to a row, starting from the order on screen, and saves that as the custom order. @param {string} id @param {number} to */
   function moveProject(id, to) {
     const ids = projects.map((project) => project.id);
     const from = ids.indexOf(id);
@@ -164,31 +164,57 @@
     projectOrder.setCustom(ids);
   }
 
-  /** @param {PointerEvent & { currentTarget: HTMLElement }} event @param {string} id */
+  // Where the dragging pointer is; a frame loop reads it so a pointer held still at an edge keeps the list scrolling.
+  let dragY = 0;
+
+  let dragPointer = -1;
+
+  /** No pointer capture: the grip moves in the DOM as rows reorder, which would drop it. The window follows the drag. @param {PointerEvent} event @param {string} id */
   function startDrag(event, id) {
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
     draggingProject = id;
+    dragPointer = event.pointerId;
+    dragY = event.clientY;
+    requestAnimationFrame(dragFrame);
   }
 
-  /** Rows are measured by offsetTop, which ignores the flip animation's transforms, so a moving row never bounces back. @param {PointerEvent} event */
-  function dragProject(event) {
+  /** @param {PointerEvent} event */
+  function followDrag(event) {
+    if (draggingProject && event.pointerId === dragPointer) dragY = event.clientY;
+  }
+
+  /** @param {PointerEvent} event */
+  function endDrag(event) {
+    if (event.pointerId === dragPointer) draggingProject = '';
+  }
+
+  /** Each frame of a drag: scroll near the list's edges, then place the row under the pointer. */
+  function dragFrame() {
     if (!draggingProject || !projectList) return;
     const box = projectList.getBoundingClientRect();
-    if (event.clientY < box.top + DRAG_EDGE_PX) projectList.scrollTop -= DRAG_SCROLL_PX;
-    else if (event.clientY > box.bottom - DRAG_EDGE_PX) projectList.scrollTop += DRAG_SCROLL_PX;
-    const y = event.clientY - box.top + projectList.scrollTop;
+    if (dragY < box.top + DRAG_EDGE_PX) projectList.scrollTop -= DRAG_SCROLL_PX;
+    else if (dragY > box.bottom - DRAG_EDGE_PX) projectList.scrollTop += DRAG_SCROLL_PX;
+    // Rows are measured by offsetTop, which ignores the flip animation's transforms, so a moving row never bounces back.
+    const y = dragY - box.top + projectList.scrollTop;
     const rows = /** @type {HTMLElement[]} */ ([...projectList.querySelectorAll('[data-project-id]')]);
     const over = rows.findIndex((row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight);
-    const to = over >= 0 ? over : y < 0 ? 0 : rows.length - 1;
-    moveProject(draggingProject, to);
+    moveProject(draggingProject, over >= 0 ? over : y < 0 ? 0 : rows.length - 1);
+    requestAnimationFrame(dragFrame);
   }
 
   /** @param {KeyboardEvent} event @param {string} id @param {number} index */
   function gripKey(event, id, index) {
     const step = MOVE_KEYS[/** @type {keyof typeof MOVE_KEYS} */ (event.key)];
-    if (event.key === 'Escape') toggleReorganize();
+    if (event.key === 'Escape') {
+      // Stop here: the Shell's Escape would also close the phone drawer.
+      event.preventDefault();
+      event.stopPropagation();
+      toggleReorganize();
+      // The grip goes away with the mode: focus lands on the button that brings it back.
+      tick().then(() => reorganizeButton?.focus());
+      return;
+    }
     if (!step) return;
     event.preventDefault();
     moveProject(id, index + step);
@@ -217,6 +243,8 @@
   /** A top nav row is lit by its own page, or the other side of a two-sided one. @param {{ view: string, also?: string }} item */
   const lit = (item) => active(item.view) || (Boolean(item.also) && active(item.also ?? ''));
 </script>
+
+<svelte:window onpointermove={followDrag} onpointerup={endDrag} onpointercancel={endDrag} />
 
 <nav class="flex h-full min-h-0 flex-col bg-app" aria-label="Main">
   <!-- HEADER_HEIGHT matches TopBar's header, so the two bottom borders form one line across the screen -->
@@ -262,7 +290,7 @@
           <button class="{SECTION_LABEL_TEXT} {SECTION_TOGGLE} {active('projects') ? 'text-accent' : 'text-ink-faint'}" title="All projects" aria-current={active('projects') ? 'page' : undefined} onclick={() => go('projects')}>Projects</button>
         </div>
         <div class="-mr-1 flex gap-1">
-          <button class="{SECTION_BUTTON} {reorganizing ? 'text-accent' : ''}" title={reorganizing ? 'Done reorganizing' : 'Reorganize projects'} aria-label={reorganizing ? 'Done reorganizing projects' : 'Reorganize projects'} aria-pressed={reorganizing} onclick={toggleReorganize}>
+          <button class="{SECTION_BUTTON} {reorganizing ? 'text-accent' : ''}" title={reorganizing ? 'Done reorganizing' : 'Reorganize projects'} aria-label={reorganizing ? 'Done reorganizing projects' : 'Reorganize projects'} aria-pressed={reorganizing} onclick={toggleReorganize} bind:this={reorganizeButton}>
             {#key reorganizing}
               <span class="icon-swap flex">{#if reorganizing}<Check class="size-4" />{:else}<ArrowUpDown class="size-4" />{/if}</span>
             {/key}
@@ -291,8 +319,7 @@
           <!-- The grip: drag it, or focus it and use the arrow keys. touch-none keeps a phone from scrolling instead. -->
           <button class="spring flex shrink-0 cursor-grab touch-none items-center pl-2 text-ink-faint hover:text-accent focus-visible:text-accent active:cursor-grabbing"
             aria-label="Move {project.name}, {index + 1} of {projects.length}. Use the arrow keys" title="Drag to reorder"
-            onpointerdown={(event) => startDrag(event, project.id)} onpointermove={dragProject}
-            onpointerup={() => (draggingProject = '')} onpointercancel={() => (draggingProject = '')} onlostpointercapture={() => (draggingProject = '')} onkeydown={(event) => gripKey(event, project.id, index)}
+            onpointerdown={(event) => startDrag(event, project.id)} onkeydown={(event) => gripKey(event, project.id, index)}
             transition:slide={{ axis: 'x', duration: 150 }}>
             <GripVertical class="size-4" />
           </button>
