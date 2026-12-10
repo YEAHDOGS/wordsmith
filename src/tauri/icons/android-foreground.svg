@@ -1,0 +1,7 @@
+<!-- Android adaptive-icon foreground (108-unit canvas): the launcher crops to the middle 66 units, so the W sits well inside it. Background colour: android/values/ic_launcher_background.xml -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <g transform="translate(23.99 24.89) scale(0.9)">
+    <path d="M13 19 L21.5 45 L30 25.5 L38.5 45 L47 19" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="53" cy="45" r="4.2" fill="#ff3344"/>
+  </g>
+</svg>
