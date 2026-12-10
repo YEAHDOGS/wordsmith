@@ -101,7 +101,7 @@
 </script>
 
 <!-- Two rows: the Previews bar (when on), then the page, which scrolls by itself, so the bar never covers the card -->
-<div class="flex h-dvh w-full flex-col bg-app" role="dialog" aria-modal="true" aria-label={TEXT.label}>
+<div class="flex h-full w-full flex-col bg-app" role="dialog" aria-modal="true" aria-label={TEXT.label}>
   {#if auth.showPaywall}
     <!-- Previews only: the way back, always in view -->
     <div class="flex shrink-0 items-center justify-center gap-3 border-b border-accent bg-accent-soft px-3 py-1.5 text-xs text-ink tv:py-4 tv:text-xl">
