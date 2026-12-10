@@ -40,6 +40,7 @@
   import TRASH_TEXT from './trash.json';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
+  import { byName } from '../lib/nav-order.js';
   import { ui } from '../lib/ui.svelte.js';
   import { FEATURES_SCOPE, TRASH_DAYS } from '../lib/models.js';
   import { pageChange, pageIn, pageOut } from './page-carousel.js';
@@ -100,6 +101,8 @@
   const pageKey = $derived(route.id ? `${route.view}/${route.id}` : ONE_PAGE[/** @type {keyof typeof ONE_PAGE} */ (route.view)] ?? route.view);
   const live = $derived(store.notes.filter((note) => !note.deleted_at));
   const project = $derived(route.view === 'project' || route.view === 'project-settings' ? store.find('projects', route.id) : null);
+  // On a project's pages, holding the title opens the project dial (TopBar, ProjectDial), in the sidebar's order.
+  const projectDial = $derived(project ? { projects: byName(store.projects), current: project.id, onpick: (/** @type {string} */ id) => router.go('project', id) } : null);
   const label = $derived(route.view === 'label' ? store.find('labels', route.id) : null);
 
   /** On-device search over text fields, PR urls/titles and label names. */
@@ -213,7 +216,7 @@
 
   <div class="flex min-w-0 flex-1 flex-col">
     <div class="relative">
-      <TopBar title={gardenMode ? 'AI Garden' : view.title} subtitle={gardenMode ? '' : view.subtitle} onsettings={gardenMode ? null : openSettings} />
+      <TopBar title={gardenMode ? 'AI Garden' : view.title} subtitle={gardenMode ? '' : view.subtitle} onsettings={gardenMode ? null : openSettings} dial={gardenMode ? null : projectDial} />
       {#if ui.selected.size}<SelectionBar notes={visible} archiveView={route.view === 'archive'} projectId={route.view === 'project' ? (project?.id ?? null) : null} />{/if}
     </div>
 
