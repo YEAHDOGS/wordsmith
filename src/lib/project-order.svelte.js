@@ -40,7 +40,10 @@ const byName = (/** @type {any} */ a, /** @type {any} */ b) => a.name.localeComp
 
 class ProjectOrder {
   /** @type {'recent' | 'custom' | 'name'} */
-  mode = $state(/** @type {any} */ (PROJECT_ORDERS.includes(/** @type {any} */ (load(MODE_KEY))) ? load(MODE_KEY) : DEFAULT_MODE));
+  mode = $state(/** @type {any} */ ((() => {
+    const saved = load(MODE_KEY);
+    return PROJECT_ORDERS.includes(/** @type {any} */ (saved)) ? saved : DEFAULT_MODE;
+  })()));
   /** Project ids in the owner's order; projects not in it follow, A-Z. @type {string[]} */
   custom = $state(/** @type {string[]} */ ((() => {
     const saved = readJson(CUSTOM_KEY, []);

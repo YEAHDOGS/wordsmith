@@ -77,11 +77,12 @@
   // Same heights as the TopBar header (h-12 sm:h-14 tv:h-20).
   const HEADER_HEIGHT = 'h-12 sm:h-14 tv:h-20';
   const FOOTER_BUTTON = 'spring press relative flex size-9 tv:size-12 items-center justify-center hover:bg-surface-raised';
-  // Reorganizing: a drag near the list's top or bottom edge scrolls it this many px per frame.
+  // Reorganizing: how close (px) to the project list's top or bottom edge a drag starts scrolling it...
   const DRAG_EDGE_PX = 24;
+  // ...and how far (px) it scrolls each frame while held there.
+  const DRAG_SCROLL_PX = 6;
   // The grips slide in from the left when reorganizing starts.
   const GRIP_SLIDE = /** @type {const} */ ({ axis: 'x', duration: 150 });
-  const DRAG_SCROLL_PX = 6;
   /** Arrow key on a project's grip -> how far it moves. */
   const MOVE_KEYS = { ArrowUp: -1, ArrowDown: 1 };
 
@@ -170,6 +171,9 @@
   let dragY = 0;
 
   let dragPointer = -1;
+  // Read out after each arrow-key move (screen readers don't announce a changed label on the focused grip).
+  let moveAnnouncement = $state('');
+  let dragLoop = 0;
 
   /** No pointer capture: the grip moves in the DOM as rows reorder, which would drop it. The window follows the drag. @param {PointerEvent} event @param {string} id */
   function startDrag(event, id) {
@@ -178,7 +182,7 @@
     draggingProject = id;
     dragPointer = event.pointerId;
     dragY = event.clientY;
-    requestAnimationFrame(dragFrame);
+    dragLoop = requestAnimationFrame(dragFrame);
   }
 
   /** A move with no button held means the release happened outside the window: the drag ends there. @param {PointerEvent} event */
@@ -197,6 +201,7 @@
   }
 
   function stopDrag() {
+    cancelAnimationFrame(dragLoop);
     draggingProject = '';
     dragPointer = -1;
   }
@@ -212,7 +217,7 @@
     const rows = /** @type {HTMLElement[]} */ ([...projectList.querySelectorAll('[data-project-id]')]);
     const over = rows.findIndex((row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight);
     moveProject(draggingProject, over >= 0 ? over : y < 0 ? 0 : rows.length - 1);
-    requestAnimationFrame(dragFrame);
+    dragLoop = requestAnimationFrame(dragFrame);
   }
 
   /** @param {KeyboardEvent} event @param {string} id @param {number} index */
@@ -230,6 +235,9 @@
     if (!step) return;
     event.preventDefault();
     moveProject(id, index + step);
+    const name = projects.find((project) => project.id === id)?.name ?? '';
+    const at = Math.min(Math.max(index + step, 0), projects.length - 1);
+    moveAnnouncement = `${name} moved to ${at + 1} of ${projects.length}`;
     // Moving a row in the DOM drops its focus; hand it back so the arrows can keep going.
     tick().then(() => /** @type {HTMLElement | null | undefined} */ (projectList?.querySelector(`[data-project-id="${id}"] button`))?.focus());
   }
@@ -256,7 +264,9 @@
   const lit = (item) => active(item.view) || (Boolean(item.also) && active(item.also ?? ''));
 </script>
 
+<!-- A drag ends on release, on losing the window, or when the pointer leaves the page (a release out there is never seen) -->
 <svelte:window onpointermove={followDrag} onpointerup={endDrag} onpointercancel={endDrag} onblur={() => draggingProject && stopDrag()} />
+<svelte:document onmouseleave={() => draggingProject && stopDrag()} />
 
 <nav class="flex h-full min-h-0 flex-col bg-app" aria-label="Main">
   <!-- HEADER_HEIGHT matches TopBar's header, so the two bottom borders form one line across the screen -->
@@ -322,6 +332,7 @@
         {#if projectError}<p id="new-project-name-error" class="mt-1 text-xs text-accent" role="alert" transition:slide={{ duration: 150 }}>{projectError}</p>{/if}
       </form>
     {/if}
+    {#if reorganizing}<p class="sr-only" role="status">{moveAnnouncement}</p>{/if}
     {#if compact || !ui.folded.has('projects')}
     <div id={compact ? undefined : 'sidebar-projects'} class="{LIST} {compact ? '' : LIST_CAP}" role="group" aria-label="Projects" transition:slide={{ duration: FOLD_MS }} bind:this={projectList}>
     {#each projects as project, index (project.id)}

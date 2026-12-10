@@ -12,8 +12,6 @@ const PAGE_IN = { y: 10, duration: 260, delay: 60, easing: quintOut };
 const PAGE_OUT = { duration: 120, easing: cubicIn };
 const REDUCED_FADE_MS = 120;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
-/** When a page has finished sliding in (or fading, with reduced motion): heavy lists (DeferredList.svelte) wait for it, so the slide never stutters. */
-const PAGE_SETTLE_MS = REDUCED_MOTION.matches ? REDUCED_FADE_MS : Math.max(PAGE_IN.delay + PAGE_IN.duration, CAROUSEL_MS);
 
 /** The current move: how many board widths the strip travels, signed (+ = down the list). 0 = not a carousel move. */
 const move = { boards: 0 };
@@ -30,18 +28,22 @@ export const untilPageSettles = () => Math.max(0, settlesAt - performance.now())
  * @param {{ projects: any[], labels: any[], notes: any[] }} store
  */
 export function pageChange(key, store) {
+  move.boards = boardsBetween(key, store);
+  // The entrance pageIn will play: heavy lists (DeferredList.svelte) wait for it, so it never stutters.
+  const entrance = REDUCED_MOTION.matches ? REDUCED_FADE_MS : move.boards ? CAROUSEL_MS : PAGE_IN.delay + PAGE_IN.duration;
+  settlesAt = performance.now() + entrance;
+}
+
+/** Signed board widths from the page shown to `key`; 0 unless both are projects. @param {string} key @param {{ projects: any[], labels: any[], notes: any[] }} store */
+function boardsBetween(key, store) {
   const order = navOrder(store);
   const from = order.indexOf(shown);
   const to = order.indexOf(key);
   shown = key;
-  settlesAt = performance.now() + PAGE_SETTLE_MS;
   const fromProject = from >= 0 && order[from].startsWith('project/');
   const toProject = to >= 0 && order[to].startsWith('project/');
-  if (!fromProject || !toProject || from === to) {
-    move.boards = 0;
-    return;
-  }
-  move.boards = Math.sign(to - from) * Math.min(MAX_BOARDS, Math.abs(to - from));
+  if (!fromProject || !toProject || from === to) return 0;
+  return Math.sign(to - from) * Math.min(MAX_BOARDS, Math.abs(to - from));
 }
 
 /**
@@ -57,8 +59,9 @@ const slide = (boards) => ({
 
 /** The incoming page. @param {Element} node */
 export function pageIn(node) {
-  if (!move.boards) return fly(node, PAGE_IN);
+  // Reduced motion: every page fades in, as motion.css promises ("instant fades"), not only the carousel ones.
   if (REDUCED_MOTION.matches) return fade(node, { duration: REDUCED_FADE_MS });
+  if (!move.boards) return fly(node, PAGE_IN);
   return slide(move.boards);
 }
 

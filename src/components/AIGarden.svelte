@@ -31,6 +31,19 @@
   const STORAGE_KEY = `ws_ai_garden_${auth.user?.id || 'local'}`;
   const DEFAULT_STATE = { agents: INITIAL_AGENTS.map((agent) => ({ ...agent })), buildings: INITIAL_BUILDINGS.map((building) => ({ ...building })) };
 
+  /** The footer's agent tabs scroll sideways: a plain (vertical) mouse wheel moves them too. Not passive, so the page
+   *  itself doesn't scroll as well. @param {HTMLElement} strip */
+  function wheelSideways(strip) {
+    /** @param {WheelEvent} event */
+    const onwheel = (event) => {
+      if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+    };
+    strip.addEventListener('wheel', onwheel, { passive: false });
+    return () => strip.removeEventListener('wheel', onwheel);
+  }
+
   function restoreCity() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -189,7 +202,7 @@
 
   <footer class="city-footer flex shrink-0 items-center justify-between gap-3 border-t border-line px-3 py-2 sm:px-5">
     <!-- w-0 flex-1: the tab strip adds nothing to the page's minimum width, so it scrolls instead of widening a 320px screen -->
-    <div class="flex w-0 min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-none">
+    <div class="flex w-0 min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-none" {@attach wheelSideways}>
       {#each agents as agent (agent.id)}
         <button class="agent-tab spring {selected === agent.id ? 'agent-tab-selected' : ''}" onclick={() => (selected = agent.id)} title={agent.name} aria-label="Select {agent.name}" aria-pressed={selected === agent.id}>
           <span class="agent-pip {agent.active ? 'online' : ''}"></span>{agent.name}
