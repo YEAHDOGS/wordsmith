@@ -14,6 +14,8 @@ const KEY_FORBIDDEN = 'key_forbidden';
 const NOTE_LOCKED = 'note_locked';
 // Text a key without delete access may rewrite but not blank out.
 const KEPT_TEXT = ['title', 'name', 'body', 'description', 'analysis'];
+const STATUS = 'status';
+const NOTE_TEXT = ['title', 'body'];
 // The same for the boxes and arrows of a design.
 const BOX_TEXT = ['title', 'text'];
 const ARROW_TEXT = ['label'];
@@ -81,9 +83,14 @@ export function requireMove(actor, from, to) {
   if (to) requirePermission(actor, 'create', to);
 }
 
-/** Blanking text out is deleting it. @param {Actor} actor @param {Record<string, any>} before @param {Record<string, any>} after */
+/**
+ * Blanking text out is deleting it. A status comes and goes with the work, so clearing it is fine unless it's all the
+ * note says: the app discards an empty note.
+ * @param {Actor} actor @param {Record<string, any>} before @param {Record<string, any>} after
+ */
 export function requireTextKept(actor, before, after) {
-  const blanked = KEPT_TEXT.find((field) => String(before[field] ?? '').trim() && !String(after[field] ?? '').trim());
+  const gone = (/** @type {string} */ field) => String(before[field] ?? '').trim() && !String(after[field] ?? '').trim();
+  const blanked = KEPT_TEXT.find(gone) ?? (gone(STATUS) && !NOTE_TEXT.some((field) => String(after[field] ?? '').trim()) ? STATUS : '');
   if (blanked) requirePermission(actor, 'delete', before.project_id, `blank out the ${blanked}`);
 }
 

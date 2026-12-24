@@ -12,6 +12,13 @@ export function deniedIn(rules, key) {
   return deny.includes(READ_PERMISSION) ? [...PROJECT_PERMISSIONS] : deny;
 }
 
+/** Whether `rules` take away everything `others` do, from every key. @param {AgentRule[]} rules @param {AgentRule[]} others */
+const covers = (rules, others) => [ALL_KEYS, ...[...rules, ...others].map((rule) => rule.key)]
+  .every((key) => deniedIn(others, key).every((permission) => deniedIn(rules, key).includes(permission)));
+
+/** Whether a project with `rules` is closed to more than one with `others`, and open to nothing that one is closed to. @param {AgentRule[]} rules @param {AgentRule[]} others */
+export const isStricter = (rules, others) => covers(rules, others) && !covers(others, rules);
+
 /**
  * The rules after switching one permission for one key (or ALL_KEYS). Turning read off turns everything off; turning
  * anything on turns read on. A key set back to what ALL_KEYS says loses its own rule and follows that one again.

@@ -417,7 +417,7 @@ class Store {
       const body = Object.fromEntries(SYNCED.map((table) => [table, /** @type {any[]} */ ([])]));
       /** The rows as sent, by outbox key. @type {Map<string, any>} */
       const sentRows = new Map();
-      /** Moved rows with the project they are sent to noted, stored before they go out. @type {[Table, any][]} */
+      /** Moved rows that now list the project they are sent to, with the list as it was. @type {{ table: Table, id: string, from: any[] }[]} */
       const moving = [];
       for (const [key] of batch) {
         const [table, id] = key.split(':');
@@ -428,12 +428,18 @@ class Store {
         // If the answer is lost, the server may have it in either place: the next push may move it on from both.
         if (row[MOVED_FROM]?.length && !row[MOVED_FROM].includes(row.project_id)) {
           row[MOVED_FROM] = [...row[MOVED_FROM], row.project_id];
-          moving.push([/** @type {Table} */ (table), plain(row)]);
+          const name = /** @type {Table} */ (table);
+          moving.push({ table: name, id, from: sentRows.get(key)[MOVED_FROM] });
         }
       }
-      for (const [table, row] of moving) await this.#db?.put(table, [row]);
+      await this.#storeRows(moving);
       const turn = this.#accessTurn;
-      const result = await api('/api/sync', { method: 'POST', body });
+      const result = await api('/api/sync', { method: 'POST', body }).catch(async (error) => {
+        // Refused outright, so nothing went anywhere. Any other failure may have saved it.
+        if (error.status < SERVER_ERROR) await this.#unsend(moving);
+        throw error;
+      });
+      await this.#unsend(moving.filter(({ id }) => result.rejected.some((/** @type {any} */ refused) => refused.id === id)));
       const saved = [];
       let rejection = '';
       for (const table of SYNCED) {
@@ -503,6 +509,23 @@ class Store {
       if (rejection) throw new Error(rejection);
     }
     return sent;
+  }
+
+  /** Takes back the project a refused push noted on these rows (MOVED_FROM). @param {{ table: Table, id: string, from: any[] }[]} moving */
+  #unsend(moving) {
+    for (const { table, id, from } of moving) {
+      const row = this.find(table, id);
+      if (row) row[MOVED_FROM] = from;
+    }
+    return this.#storeRows(moving);
+  }
+
+  /** Stores rows on the device as they are now. All are read before anything waits, so a later edit is stored after them. @param {{ table: Table, id: string }[]} rows */
+  #storeRows(rows) {
+    return Promise.all(rows.map(({ table, id }) => {
+      const row = this.find(table, id);
+      return row && this.#db?.put(table, [plain(row)]);
+    }));
   }
 
   /**
