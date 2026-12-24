@@ -435,8 +435,8 @@ class Store {
       await this.#storeRows(moving);
       const turn = this.#accessTurn;
       const result = await api('/api/sync', { method: 'POST', body }).catch(async (error) => {
-        // Refused outright, so nothing went anywhere. Any other failure may have saved it.
-        if (error.status < SERVER_ERROR) await this.#unsend(moving);
+        // Refused outright, so nothing went anywhere. Any other failure may have saved it. The refusal is what gets reported.
+        if (error.status < SERVER_ERROR) await this.#unsend(moving).catch(() => {});
         throw error;
       });
       await this.#unsend(moving.filter(({ id }) => result.rejected.some((/** @type {any} */ refused) => refused.id === id)));
