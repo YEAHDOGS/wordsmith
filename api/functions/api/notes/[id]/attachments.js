@@ -21,9 +21,9 @@ export async function onRequestPost(context) {
   await rateLimit(env, `upload:${auth.user.id}`, UPLOADS_PER_DAY, DAY_MS);
 
   const note = await env.DB.prepare('SELECT id, project_id, agent_access, agent_keys FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL').bind(params.id, auth.user.id).first();
-  if (!note) throw new HttpError(404, 'Note not found. Sync it first, then upload.');
   const actor = actorFor(auth);
-  if (!canRead(actor, note.project_id)) throw new HttpError(404, 'Note not found');
+  // One answer for both, so a key can't tell a hidden note from a missing one.
+  if (!note || !canRead(actor, note.project_id)) throw new HttpError(404, 'Note not found. Sync it first, then upload.');
   requireNoteAccess(actor, toApi(note));
   await assertRoomOnNote(env, params.id);
 

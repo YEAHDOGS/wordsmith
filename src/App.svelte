@@ -10,6 +10,7 @@
   import Paywall from './components/Paywall.svelte';
   import UpdatePill from './components/UpdatePill.svelte';
   import { privacy } from './components/privacy-route.svelte.js';
+  import { agentKeys } from './lib/agent-keys.svelte.js';
   import { auth } from './lib/auth.svelte.js';
   import { store } from './lib/store.svelte.js';
   import { updates } from './lib/updates.svelte.js';
@@ -43,7 +44,10 @@
     const userId = auth.status === 'signed_in' && !auth.locked ? auth.user?.id ?? '' : '';
     if (userId === openedFor) return;
     // Close, don't wipe: an expired session must not lose unsynced edits. Settings' sign out wipes explicitly.
-    if (openedFor) store.close();
+    if (openedFor) {
+      store.close();
+      agentKeys.clear();
+    }
     openedFor = userId;
     // A page shared into the app (share-capture.js) becomes a note once the store has loaded.
     if (userId && !auth.demo) store.open(userId).then(fileShare);

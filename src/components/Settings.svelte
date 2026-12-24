@@ -19,7 +19,6 @@
   import ExportButton from './ExportButton.svelte';
   import TrialMeter from './TrialMeter.svelte';
   import { auth, openExternal } from '../lib/auth.svelte.js';
-  import { agentKeys } from '../lib/agent-keys.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { IS_NATIVE, apiUrl } from '../lib/api.js';
   import { PROVIDERS } from '../lib/models.js';
@@ -82,7 +81,6 @@
   async function signOut() {
     await auth.signOut();
     await store.wipe();
-    agentKeys.clear();
   }
 </script>
 

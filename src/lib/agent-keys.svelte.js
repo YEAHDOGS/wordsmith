@@ -10,17 +10,24 @@ class AgentKeys {
   /** True once the list has come from the server, so "no keys" is only said when it's true. */
   loaded = $state(false);
   #at = 0;
+  /** Counts sign-outs, so a list asked for by the last account never lands in the next one's. */
+  #account = 0;
 
   async load() {
     // The demo has no account, so there is nothing to fetch.
-    if (demoMode.get() || Date.now() - this.#at < FRESH_MS) return;
+    if (demoMode.get()) return;
+    // An error left by an earlier change says nothing about the list.
+    this.error = '';
+    if (Date.now() - this.#at < FRESH_MS) return;
+    const account = this.#account;
     try {
-      this.list = (await api('/api/tokens')).tokens;
+      const { tokens } = await api('/api/tokens');
+      if (account !== this.#account) return;
+      this.list = tokens;
       this.#at = Date.now();
       this.loaded = true;
-      this.error = '';
     } catch (failure) {
-      this.error = /** @type {Error} */ (failure).message;
+      if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
     }
   }
 
@@ -61,10 +68,11 @@ class AgentKeys {
     }
   }
 
-  /** Signed out: the next account must not see these. */
+  /** Signed out or switched account (App.svelte): the next one must not see these. */
   clear() {
     Object.assign(this, { list: [], error: '', loaded: false });
     this.#at = 0;
+    this.#account++;
   }
 }
 
