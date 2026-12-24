@@ -66,10 +66,10 @@ export function withoutAccess(actor, { agent_access, agent_keys, ...note }) {
   return { ...note, writable: allowed && openTo(actor, { agent_access, agent_keys }) };
 }
 
-/** Throws 403 unless the caller may change this note. @param {Actor} actor @param {Record<string, any>} note API-shaped */
-export function requireNoteAccess(actor, note) {
+/** Throws 403 unless the caller may change this note. @param {Actor} actor @param {Record<string, any>} note API-shaped @param {Permission} [permission] what the change takes: deleting a file needs delete, not update */
+export function requireNoteAccess(actor, note, permission = 'update') {
   if (!actor.key) return;
-  requirePermission(actor, 'update', note.project_id);
+  requirePermission(actor, permission, note.project_id);
   if (openTo(actor, note)) return;
   throw new HttpError(FORBIDDEN, 'The owner made this note read-only for this API key. Only they can change that, in the note.', NOTE_LOCKED);
 }

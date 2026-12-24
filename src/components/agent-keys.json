@@ -33,6 +33,8 @@
   "everyKeyHint": "Keys without their own setting, and any you make later",
   "follows": "Same as Every key",
   "own": "Its own setting",
+  "follow": "Follow Every key",
+  "followFor": "Follow Every key for {name}",
   "offInSettings": "Off for this key in Settings",
   "loading": "Loading your keys…"
 }

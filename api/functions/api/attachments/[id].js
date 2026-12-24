@@ -4,7 +4,7 @@ import { requireAuth } from '../../../lib/auth.js';
 import { bucket, release, streamFile } from '../../../lib/attachments.js';
 import { HttpError, json } from '../../../lib/http.js';
 import { actorFor } from '../../../lib/notes.js';
-import { canRead, requireNoteAccess, requirePermission } from '../../../lib/permissions.js';
+import { canRead, requireNoteAccess } from '../../../lib/permissions.js';
 import { toApi } from '../../../lib/rows.js';
 import { TRIAL_ENDED, isId } from '../../../../src/lib/models.js';
 
@@ -41,10 +41,7 @@ export async function onRequestDelete(context) {
   const { env } = context;
   const files = bucket(env);
   const { auth, actor, row, note } = await load(context);
-  if (note) {
-    requirePermission(actor, 'delete', note.project_id);
-    requireNoteAccess(actor, note);
-  }
+  if (note) requireNoteAccess(actor, note, 'delete');
   await files.delete(row.r2_key);
   const now = Date.now();
   const deleted = await env.DB.prepare(`UPDATE attachments

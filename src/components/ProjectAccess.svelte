@@ -21,7 +21,7 @@
     ...agentKeys.list.map((key) => ({
       id: key.id,
       name: key.name,
-      hint: rules.some((/** @type {any} */ rule) => rule.key === key.id) ? TEXT.own : TEXT.follows,
+      hint: TEXT.follows,
       locked: KEY_PERMISSIONS.filter((permission) => !key[`can_${permission}`]),
     })),
   ]);
@@ -38,6 +38,11 @@
     const agent_rules = next.length > MAX_KEYS + 1 ? next.filter((rule) => rows.some((row) => row.id === rule.key)) : next;
     store.update('projects', project.id, { agent_rules });
   }
+
+  /** Drops a key's own rule. The switches alone can't always: one that is off in Settings can't be turned back on here. @param {string} id */
+  function follow(id) {
+    store.update('projects', project.id, { agent_rules: rules.filter((/** @type {any} */ rule) => rule.key !== id) });
+  }
 </script>
 
 <h2 class={HEADING}>{TEXT.projectAccess}</h2>
@@ -46,10 +51,13 @@
 <ul class="divide-y divide-line {BOX}">
   {#each rows as row (row.id)}
     {@const denied = deniedIn(rules, row.id)}
+    {@const own = row.id !== ALL_KEYS && rules.some((/** @type {any} */ rule) => rule.key === row.id)}
     <li class="grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] sm:items-center" transition:slide={SWAP}>
       <div class="min-w-0">
         <p class="truncate text-sm font-semibold tv:text-lg">{row.name}</p>
-        <p class="text-xs text-ink-faint tv:text-base">{row.hint}</p>
+        <p class="text-xs text-ink-faint tv:text-base">
+          {#if own}{TEXT.own} · <button type="button" class="spring press underline underline-offset-2 hover:text-accent" aria-label={TEXT.followFor.replace('{name}', row.name)} onclick={() => follow(row.id)}>{TEXT.follow}</button>{:else}{row.hint}{/if}
+        </p>
       </div>
       <KeyPermissions permissions={PROJECT_PERMISSIONS} allowed={PROJECT_PERMISSIONS.filter((permission) => !denied.includes(permission))} locked={row.locked}
         label={TEXT.allowed.replace('{name}', row.name)} onchange={(permission, on) => change(row.id, permission, on)} />
