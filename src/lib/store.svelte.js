@@ -165,6 +165,8 @@ class Store {
     this.demo = false;
     Object.assign(this, { projects: [], labels: [], notes: [], boards: [], note_groups: [], diagrams: [], tapes: [], events: [], attachments: [], uploads: [], pending: 0, lastSync: 0 });
     this.#outbox.clear();
+    this.#access.clear();
+    this.#pullFrom = Infinity;
     this.#cursor = 0;
   }
 
@@ -258,7 +260,9 @@ class Store {
   async setAccess(table, id, set) {
     if (this.blockedInDemo()) return '';
     if (!navigator.onLine) return NEEDS_CONNECTION;
-    const row = plain(this.find(table, id));
+    const found = this.find(table, id);
+    if (!found) return NOT_SYNCED;
+    const row = plain(found);
     const userId = this.#userId;
     // Rows cached on the device before migration 20261224000000 don't have the fields yet.
     const was = Object.fromEntries(ACCESS_FIELDS[table].map((field) => [field, row[field] ?? MODELS[table][field].default]));
