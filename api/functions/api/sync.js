@@ -11,7 +11,7 @@ import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
 import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
-import { ACCESS_FIELDS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, MOVED_FROM, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { ACCESS_FIELDS, ALL_KEYS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, MOVED_FROM, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
 import { isStricter } from '../../../src/lib/agent-access.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
 import { ERASED_DIAGRAM } from '../../lib/diagrams.js';
@@ -199,13 +199,16 @@ export async function onRequestPost(context) {
 
 /**
  * Two devices moved the same rows to different projects. The first move stands, unless the later one is into a project
- * closed to more: what its device wrote for that project must not land where keys can read it. Mutates `rows`.
+ * closed to more: what its device wrote for that project must not land where keys can read it. Rules left by revoked
+ * keys say nothing about who can. Mutates `rows`.
  * @param {Record<string, any>} env @param {string} userId @param {Record<string, any>[]} rows @param {Map<string, Record<string, any>>} existing stored rows by id
  */
 async function settleMoves(env, userId, rows, existing) {
   const ids = rows.flatMap((row) => [row.project_id, existing.get(row.id)?.project_id]).filter(isId);
   const projects = await loadByIds(env, 'projects', userId, [...new Set(ids)]);
-  const rulesOf = (/** @type {string} */ id) => projects.get(id)?.agent_rules ?? [];
+  const { results } = await env.DB.prepare('SELECT id FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL').bind(userId).all();
+  const working = new Set([ALL_KEYS, ...results.map((/** @type {any} */ token) => token.id)]);
+  const rulesOf = (/** @type {string} */ id) => (projects.get(id)?.agent_rules ?? []).filter((/** @type {any} */ rule) => working.has(rule.key));
   for (const row of rows) {
     const stored = existing.get(row.id)?.project_id ?? null;
     if (!isStricter(rulesOf(row.project_id), rulesOf(stored))) row.project_id = stored;

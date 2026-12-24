@@ -106,8 +106,9 @@ async function lookups(env, userId, actor) {
   const [projects, labels, boards] = await env.DB.batch([
     env.DB.prepare(`SELECT id, name, repo FROM projects WHERE user_id = ? AND deleted_at IS NULL${outsideSql('id')}`).bind(userId, hidden),
     // A group's label carries its name, so it is hidden along with the group's project.
-    env.DB.prepare(`SELECT id, name, color, group_id FROM labels WHERE user_id = ? AND deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM note_groups g WHERE g.id = labels.group_id AND g.project_id IN (SELECT value FROM json_each(?)))`).bind(userId, hidden),
+    env.DB.prepare(`SELECT id, name, color, group_id FROM labels WHERE user_id = ?1 AND deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM note_groups g WHERE g.id = labels.group_id
+        AND (g.project_id IN (SELECT value FROM json_each(?2)) OR (g.purged_at IS NOT NULL AND ?2 != '[]')))`).bind(userId, hidden),
     env.DB.prepare('SELECT scope, columns FROM boards WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at').bind(userId),
   ]);
   /** @type {Map<string, { id: string, name: string, state: string }[]>} */
