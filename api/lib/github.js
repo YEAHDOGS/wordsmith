@@ -1,6 +1,7 @@
 // Pull request status from GitHub: polled for open PRs on demand, pushed instantly by the webhook.
 import { decryptText } from './crypto.js';
 import { USER_AGENT } from './oauth.js';
+import { noteAccessFilter } from './permissions.js';
 import { saveNotes } from './notes.js';
 import { safeJson, toApi } from './rows.js';
 
@@ -55,15 +56,17 @@ export async function fetchPullRequest(token, pr, publicOnly) {
  * @param {Record<string, any>} env
  * @param {string} userId
  * @param {string[]} [noteIds] limit to these notes and skip the recheck delay
+ * @param {import('./notes.js').Actor} [actor] who asked: notes its key may not change are left alone
  */
-export async function refreshPullRequests(env, userId, noteIds) {
+export async function refreshPullRequests(env, userId, noteIds, actor) {
   const now = Date.now();
+  const access = actor ? noteAccessFilter(actor) : { sql: '', binds: [] };
   const query = noteIds?.length
     ? env.DB.prepare(`SELECT * FROM notes WHERE user_id = ? AND id IN (${noteIds.map(() => '?').join(', ')})`).bind(userId, ...noteIds)
     : env.DB.prepare(
       `SELECT * FROM notes WHERE user_id = ? AND kind = 'feature' AND deleted_at IS NULL AND pull_requests LIKE '%"state":"open"%'
-       AND (prs_checked_at IS NULL OR prs_checked_at < ?) ORDER BY prs_checked_at ASC LIMIT ?`,
-    ).bind(userId, now - RECHECK_MS, MAX_NOTES_PER_REFRESH);
+       AND (prs_checked_at IS NULL OR prs_checked_at < ?)${access.sql} ORDER BY prs_checked_at ASC LIMIT ?`,
+    ).bind(userId, now - RECHECK_MS, ...access.binds, MAX_NOTES_PER_REFRESH);
   const { results } = await query.all();
   if (!results.length) return [];
 

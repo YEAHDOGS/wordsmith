@@ -6,6 +6,7 @@
 // missing for the signed-in app and for GitHub, and every check here lets those through.
 // A project a key can't read doesn't exist for it: its notes, designs and events are left out or answer 404.
 // saveNotes (notes.js) runs these checks for every note write; everything else calls them directly.
+import { READ_PERMISSION } from '../../src/lib/models.js';
 import { HttpError } from './http.js';
 
 const FORBIDDEN = 403;
@@ -13,6 +14,9 @@ const KEY_FORBIDDEN = 'key_forbidden';
 const NOTE_LOCKED = 'note_locked';
 // Text a key without delete access may rewrite but not blank out.
 const KEPT_TEXT = ['title', 'name', 'body', 'description', 'analysis'];
+// The same for the boxes and arrows of a design.
+const BOX_TEXT = ['title', 'text'];
+const ARROW_TEXT = ['label'];
 
 /** @typedef {'create' | 'update' | 'delete'} Permission one of KEY_PERMISSIONS in src/lib/models.js */
 /** @typedef {import('./notes.js').Actor} Actor */
@@ -22,7 +26,14 @@ const KEPT_TEXT = ['title', 'name', 'body', 'description', 'analysis'];
 const deniedByProject = (actor, projectId, permission) => Boolean(projectId && actor.key?.projects[projectId]?.includes(permission));
 
 /** Whether the caller may see what's in this project (null: no project). @param {Actor} actor @param {string | null | undefined} projectId */
-export const canRead = (actor, projectId) => !deniedByProject(actor, projectId, 'read');
+export const canRead = (actor, projectId) => !deniedByProject(actor, projectId, READ_PERMISSION);
+
+/**
+ * What GET /api/v1 tells a key about itself: its access, and what single projects take away. Projects it can't read are
+ * left out, ids included.
+ * @param {AgentKey} key
+ */
+export const describeKey = (key) => ({ ...key, projects: Object.fromEntries(Object.entries(key.projects).filter(([, deny]) => deny.length && !deny.includes(READ_PERMISSION))) });
 
 /** The ids of the projects where the caller may not do this, as JSON for outsideSql. @param {Actor} actor @param {string} permission */
 export function deniedProjects(actor, permission) {
@@ -42,11 +53,24 @@ export function requirePermission(actor, permission, projectId = null, what = pe
   if (deniedByProject(actor, projectId, permission)) throw new HttpError(FORBIDDEN, `This API key can't ${what} in this project: its "${permission}" access is off there. Only the owner can change that, in the project's settings.`, KEY_FORBIDDEN);
 }
 
+/** Whether the note's own setting lets the caller change it. @param {Actor} actor @param {Record<string, any>} note API-shaped */
+const openTo = (actor, note) => !actor.key || note.agent_access === 'any' || (note.agent_access === 'chosen' && note.agent_keys.includes(actor.key.id));
+
+/**
+ * A note without the owner's access settings (they hold the ids of other keys). `writable` says what they mean for the
+ * caller: whether it may change this note.
+ * @param {Actor} actor @param {Record<string, any>} note API-shaped
+ */
+export function withoutAccess(actor, { agent_access, agent_keys, ...note }) {
+  const allowed = !actor.key || (actor.key.update && !deniedByProject(actor, note.project_id, 'update'));
+  return { ...note, writable: allowed && openTo(actor, { agent_access, agent_keys }) };
+}
+
 /** Throws 403 unless the caller may change this note. @param {Actor} actor @param {Record<string, any>} note API-shaped */
 export function requireNoteAccess(actor, note) {
   if (!actor.key) return;
   requirePermission(actor, 'update', note.project_id);
-  if (note.agent_access === 'any' || (note.agent_access === 'chosen' && note.agent_keys.includes(actor.key.id))) return;
+  if (openTo(actor, note)) return;
   throw new HttpError(FORBIDDEN, 'The owner made this note read-only for this API key. Only they can change that, in the note.', NOTE_LOCKED);
 }
 
@@ -61,6 +85,19 @@ export function requireMove(actor, from, to) {
 export function requireTextKept(actor, before, after) {
   const blanked = KEPT_TEXT.find((field) => String(before[field] ?? '').trim() && !String(after[field] ?? '').trim());
   if (blanked) requirePermission(actor, 'delete', before.project_id, `blank out the ${blanked}`);
+}
+
+/**
+ * A design's boxes and arrows: leaving one out deletes it, and so does blanking its text.
+ * @param {Actor} actor @param {Record<string, any>} before @param {Record<string, any>} after both API-shaped, edges between existing boxes only
+ */
+export function requireDrawingKept(actor, before, after) {
+  const boxes = new Map(after.nodes.map((/** @type {any} */ node) => [node.id, node]));
+  const arrows = new Map(after.edges.map((/** @type {any} */ edge) => [`${edge.from}>${edge.to}`, edge]));
+  const lost = (/** @type {any} */ was, /** @type {any} */ now, /** @type {string[]} */ fields) => !now || fields.some((field) => String(was[field] ?? '').trim() && !String(now[field] ?? '').trim());
+  const removed = before.nodes.some((/** @type {any} */ node) => lost(node, boxes.get(node.id), BOX_TEXT))
+    || before.edges.some((/** @type {any} */ edge) => lost(edge, arrows.get(`${edge.from}>${edge.to}`), ARROW_TEXT));
+  if (removed) requirePermission(actor, 'delete', before.project_id, 'remove boxes or arrows, or blank out their text');
 }
 
 /**

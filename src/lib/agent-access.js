@@ -2,14 +2,14 @@
 // ALL_KEYS (every key without a rule of its own, including ones made later) and deny lists PROJECT_PERMISSIONS taken
 // away there. Rules only take away: a key never gets more than its own access from Settings. The server
 // (api/lib/permissions.js) and project settings both read them here.
-import { ALL_KEYS, PROJECT_PERMISSIONS } from './models.js';
+import { ALL_KEYS, PROJECT_PERMISSIONS, READ_PERMISSION } from './models.js';
 
 /** @typedef {{ key: string, deny: string[] }} AgentRule */
 
 /** What a key may not do in a project. Without read, nothing else is possible either. @param {AgentRule[]} rules @param {string} key @returns {string[]} */
 export function deniedIn(rules, key) {
   const deny = (rules.find((rule) => rule.key === key) ?? rules.find((rule) => rule.key === ALL_KEYS))?.deny ?? [];
-  return deny.includes('read') ? [...PROJECT_PERMISSIONS] : deny;
+  return deny.includes(READ_PERMISSION) ? [...PROJECT_PERMISSIONS] : deny;
 }
 
 /**
@@ -20,8 +20,8 @@ export function deniedIn(rules, key) {
 export function withRule(rules, key, permission, on) {
   const now = deniedIn(rules, key);
   const deny = PROJECT_PERMISSIONS.filter((item) => {
-    if (on) return now.includes(item) && item !== permission && item !== 'read';
-    return now.includes(item) || item === permission || permission === 'read';
+    if (on) return now.includes(item) && item !== permission && item !== READ_PERMISSION;
+    return now.includes(item) || item === permission || permission === READ_PERMISSION;
   });
   const others = rules.filter((rule) => rule.key !== key);
   const fallback = key === ALL_KEYS ? [] : deniedIn(others, ALL_KEYS);

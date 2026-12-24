@@ -4,8 +4,8 @@ import { presentAttachment } from './attachments.js';
 import { HttpError } from './http.js';
 import { refreshPullRequests } from './github.js';
 import { saveNotes } from './notes.js';
-import { canRead, deniedProjects, noteAccessFilter, outsideSql, requirePermission } from './permissions.js';
-import { safeJson, toApi } from './rows.js';
+import { canRead, deniedProjects, noteAccessFilter, outsideSql, requirePermission, withoutAccess } from './permissions.js';
+import { dbValue, safeJson, toApi } from './rows.js';
 import { QUEUE_ORDER_SQL } from '../../src/lib/order.js';
 
 const DEFAULT_LIMIT = 50;
@@ -85,11 +85,11 @@ export async function createProject(env, userId, input) {
     `INSERT INTO projects (${columns.join(', ')}) SELECT ${columns.map(() => '?').join(', ')}
      WHERE NOT EXISTS (SELECT 1 FROM projects WHERE user_id = ? AND deleted_at IS NULL AND name_key = ?)
        AND (SELECT COUNT(*) FROM projects WHERE user_id = ? AND deleted_at IS NULL) < ?`,
-  ).bind(...columns.map((column) => row[column]), userId, key, userId, MAX_PROJECTS).run()
+  ).bind(...columns.map((column) => dbValue(column, row[column])), userId, key, userId, MAX_PROJECTS).run()
     // The unique index (user_id, name_key) caught a write that slipped in between: same answer as a taken name.
     .catch((/** @type {Error} */ error) => { if (/UNIQUE/i.test(error.message)) return { meta: { changes: 0 } }; throw error; });
   if (result.meta.changes) {
-    const { user_id: _owner, ...project } = row;
+    const { user_id: _owner, agent_rules: _rules, ...project } = row;
     return { project };
   }
   // Nothing inserted: either the cap, or a project with this name appeared since the check. Re-read and match by name.
@@ -193,16 +193,21 @@ export async function listNotes(env, userId, actor, query, kind) {
   const { results } = await env.DB.prepare(`SELECT * FROM notes WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`).bind(...binds, limit).all();
   const maps = await lookups(env, userId, actor);
   const label = query.get('label');
-  return results.map((row) => present(toApi(row), maps))
+  return results.map((row) => withoutAccess(actor, present(toApi(row), maps)))
     .filter((note) => !label || note.labels.some((/** @type {string} */ name) => name.toLowerCase() === label.toLowerCase()));
 }
 
+/** One note as agents see it. Takes the same as loadNote. @param {Parameters<typeof loadNote>} args */
+export async function getNote(...args) {
+  return withoutAccess(args[2], await loadNote(...args));
+}
+
 /**
- * One note with its attachments, as agents see it.
+ * One note with its attachments and the owner's access settings, for checks and saves; agents get getNote.
  * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id
  * @param {Awaited<ReturnType<typeof lookups>> | null} [maps] reuse a lookup the caller already made
  */
-export async function getNote(env, userId, actor, id, maps = null) {
+export async function loadNote(env, userId, actor, id, maps = null) {
   if (!isId(id)) throw new HttpError(400, 'Bad id');
   const [notes, files] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL').bind(id, userId),
@@ -265,7 +270,7 @@ export async function createNote(env, userId, actor, input, kind) {
 export async function updateNote(env, userId, actor, id, input) {
   // One lookup of projects, labels and boards serves the whole update (it used to run up to four times).
   const maps = await lookups(env, userId, actor);
-  const before = await getNote(env, userId, actor, id, maps);
+  const before = await loadNote(env, userId, actor, id, maps);
   /** @type {Record<string, any>} */
   const patch = {};
   for (const field of ['title', 'body', 'state', 'status', 'ask', 'archived', 'pinned', 'assignee', ...TRIAGE_FIELDS]) {

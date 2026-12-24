@@ -35,7 +35,8 @@ export const NEW_KEY_PERMISSIONS = { can_create: true, can_update: true, can_del
 export const MAX_KEYS = 25;
 // What a project can take away from a key inside it (projects.agent_rules, src/lib/agent-access.js). ALL_KEYS is the
 // rule for every key without its own.
-export const PROJECT_PERMISSIONS = ['read', ...KEY_PERMISSIONS];
+export const READ_PERMISSION = 'read';
+export const PROJECT_PERMISSIONS = [READ_PERMISSION, ...KEY_PERMISSIONS];
 export const ALL_KEYS = '*';
 // Which keys may change a note (notes.agent_access): any key with update access, only those in notes.agent_keys, or
 // none. A project or a note can only narrow what a key may do, never widen it.

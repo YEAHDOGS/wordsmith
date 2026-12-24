@@ -13,8 +13,9 @@ const REFRESH_WINDOW_MS = 600_000;
 /** @param {{ request: Request, env: Record<string, any> }} context */
 export async function onRequestPost(context) {
   const auth = await requireAuth(context, { allowToken: true });
-  requirePermission(actorFor(auth), 'update');
+  const actor = actorFor(auth);
+  requirePermission(actor, 'update');
   await rateLimit(context.env, `prs:${auth.user.id}`, REFRESH_LIMIT, REFRESH_WINDOW_MS);
-  const updated = await refreshPullRequests(context.env, auth.user.id);
+  const updated = await refreshPullRequests(context.env, auth.user.id, undefined, actor);
   return json({ updated: updated.length });
 }

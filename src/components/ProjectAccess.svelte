@@ -6,7 +6,7 @@
   import { agentKeys } from '../lib/agent-keys.svelte.js';
   import { deniedIn, withRule } from '../lib/agent-access.js';
   import { store } from '../lib/store.svelte.js';
-  import { ALL_KEYS, KEY_PERMISSIONS, PROJECT_PERMISSIONS } from '../lib/models.js';
+  import { ALL_KEYS, KEY_PERMISSIONS, MAX_KEYS, PROJECT_PERMISSIONS } from '../lib/models.js';
   import { BOX, HEADING, HINT } from './settings-styles.js';
   import TEXT from './agent-keys.json';
 
@@ -32,9 +32,11 @@
 
   /** @param {string} id @param {string} permission @param {boolean} on */
   function change(id, permission, on) {
-    // Rules of revoked keys fall out here, once the key list is known.
-    const live = agentKeys.loaded ? rules.filter((/** @type {any} */ rule) => rows.some((row) => row.id === rule.key)) : rules;
-    store.update('projects', project.id, { agent_rules: withRule(live, id, permission, on) });
+    // Rules of keys not in the list stay (a key just made on another device), until they'd overfill it (one per key, plus
+    // ALL_KEYS): then they are revoked ones.
+    const next = withRule(rules, id, permission, on);
+    const agent_rules = next.length > MAX_KEYS + 1 ? next.filter((rule) => rows.some((row) => row.id === rule.key)) : next;
+    store.update('projects', project.id, { agent_rules });
   }
 </script>
 

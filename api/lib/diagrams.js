@@ -4,7 +4,7 @@ import { MAX_DIAGRAMS, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, cleanRow, isId, new
 import { layout, liveEdges, toMermaid } from '../../src/lib/diagram.js';
 import { resolveProject } from './agent.js';
 import { HttpError } from './http.js';
-import { canRead, deniedProjects, outsideSql, requireMove, requirePermission, requireTextKept } from './permissions.js';
+import { canRead, deniedProjects, outsideSql, requireDrawingKept, requireMove, requirePermission, requireTextKept } from './permissions.js';
 import { toApi, upsertStatement } from './rows.js';
 
 const BAD_REQUEST = 400;
@@ -137,10 +137,10 @@ export async function getDiagram(env, userId, actor, id) {
 
 /**
  * Checks and saves a diagram: boxes without a position are laid out, arrows to missing boxes are dropped.
- * @param {Record<string, any>} env @param {string} userId @param {Record<string, any>} next the whole row
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {Record<string, any>} next the whole row
  * @param {Record<string, any> | null} before the stored row, or null for a new diagram
  */
-async function save(env, userId, next, before) {
+async function save(env, userId, actor, next, before) {
   if (next.nodes.length > MAX_DIAGRAM_NODES) throw new HttpError(BAD_REQUEST, `A diagram holds at most ${MAX_DIAGRAM_NODES} nodes`);
   if (next.edges.length > MAX_DIAGRAM_EDGES) throw new HttpError(BAD_REQUEST, `A diagram holds at most ${MAX_DIAGRAM_EDGES} edges`);
   let fields;
@@ -151,6 +151,11 @@ async function save(env, userId, next, before) {
     throw new HttpError(BAD_REQUEST, /** @type {Error} */ (error).message);
   }
   fields.edges = liveEdges(fields.nodes, fields.edges);
+  // Checked on what would really be stored, after cleaning.
+  if (before) {
+    requireTextKept(actor, before, fields);
+    requireDrawingKept(actor, { ...before, edges: liveEdges(before.nodes, before.edges) }, fields);
+  }
   const row = { ...next, ...fields, user_id: userId, updated_at: Date.now() };
   const upsert = upsertStatement(env, 'diagrams', row, before);
   if (upsert) await upsert.run();
@@ -175,7 +180,7 @@ export async function createDiagram(env, userId, actor, input) {
   requirePermission(actor, 'create', project?.id);
   const nodes = mergeNodes([], listOf(body, 'nodes') ?? []);
   const edges = mergeEdges(nodes, [], listOf(body, 'edges') ?? []);
-  return save(env, userId, { ...newRow('diagrams'), project_id: project?.id ?? null, name, description: body.description ?? '', nodes, edges }, null);
+  return save(env, userId, actor, { ...newRow('diagrams'), project_id: project?.id ?? null, name, description: body.description ?? '', nodes, edges }, null);
 }
 
 /**
@@ -206,13 +211,7 @@ export async function updateDiagram(env, userId, actor, id, input) {
   edges = mergeEdges(nodes, edges, listOf(body, 'add_edges') ?? []);
   const cut = (listOf(body, 'remove_edges') ?? []).map(String);
   edges = edges.filter((edge) => !cut.includes(edge.id));
-  // Leaving out a box or arrow that was there deletes it, whichever field did it.
-  const boxes = new Set(nodes.map((/** @type {any} */ node) => node.id));
-  const arrows = new Set(edges.map((edge) => `${edge.from}>${edge.to}`));
-  const dropped = before.nodes.some((/** @type {any} */ node) => !boxes.has(node.id)) || liveEdges(before.nodes, before.edges).some((edge) => !arrows.has(`${edge.from}>${edge.to}`));
-  if (dropped) requirePermission(actor, 'delete', before.project_id, 'remove boxes or arrows');
-  requireTextKept(actor, before, next);
-  return save(env, userId, { ...next, nodes, edges }, before);
+  return save(env, userId, actor, { ...next, nodes, edges }, before);
 }
 
 /** Deletes a diagram on every device and erases its drawing (the row stays as a marker, like any synced row). @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id */
