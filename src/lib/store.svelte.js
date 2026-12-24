@@ -246,9 +246,11 @@ class Store {
   update(table, id, patch) {
     const current = this.find(table, id);
     if (!current) return null;
+    // The first move notes where the row was. Places it only passes through on this device are never added: the server
+    // has never had it there from here, so if it is there now, another device moved it (#push adds what it sends).
     // Stays on the row until it's saved: the server's copy, which replaces this one, doesn't have it.
-    const moved = MOVABLE.includes(table) && 'project_id' in patch && patch.project_id !== current.project_id;
-    return this.#save(table, { ...plain(current), ...patch, ...(moved && { [MOVED_FROM]: [...new Set([...(plain(current)[MOVED_FROM] ?? []), current.project_id])] }) });
+    const moved = MOVABLE.includes(table) && 'project_id' in patch && patch.project_id !== current.project_id && !current[MOVED_FROM]?.length;
+    return this.#save(table, { ...plain(current), ...patch, ...(moved && { [MOVED_FROM]: [current.project_id] }) });
   }
 
   /**
@@ -415,13 +417,21 @@ class Store {
       const body = Object.fromEntries(SYNCED.map((table) => [table, /** @type {any[]} */ ([])]));
       /** The rows as sent, by outbox key. @type {Map<string, any>} */
       const sentRows = new Map();
+      /** Moved rows with the project they are sent to noted, stored before they go out. @type {[Table, any][]} */
+      const moving = [];
       for (const [key] of batch) {
         const [table, id] = key.split(':');
         const row = this.find(/** @type {Table} */ (table), id);
         if (!row) continue;
         sentRows.set(key, plain(row));
         body[table].push(sentRows.get(key));
+        // If the answer is lost, the server may have it in either place: the next push may move it on from both.
+        if (row[MOVED_FROM]?.length && !row[MOVED_FROM].includes(row.project_id)) {
+          row[MOVED_FROM] = [...row[MOVED_FROM], row.project_id];
+          moving.push([/** @type {Table} */ (table), plain(row)]);
+        }
       }
+      for (const [table, row] of moving) await this.#db?.put(table, [row]);
       const turn = this.#accessTurn;
       const result = await api('/api/sync', { method: 'POST', body });
       const saved = [];

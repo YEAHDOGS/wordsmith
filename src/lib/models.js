@@ -48,7 +48,8 @@ export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access'
 // The answer when a limit changed since the device last saw it.
 export const ACCESS_CHANGED = 'access_changed';
 // The project of a note or design decides which keys reach it (the project's rules), so a pushed one lists the
-// projects this device moved it from (null: none). The server takes the move only from one of those; with an empty list
+// projects it may still be in on the server because of this device: where it was before the first unsaved move, and
+// wherever an unanswered push put it (null: none). The server takes the move only from one of those; with an empty list
 // the project is just this device's copy and the server keeps its own. Builds from before this send no list.
 export const MOVED_FROM = 'moved_from';
 export const MOVABLE = ['notes', 'diagrams'];
@@ -501,6 +502,8 @@ function cleanEdges(name, value) {
 
 /** Agent rules: one per key (or ALL_KEYS), each a list of known permissions to take away. @param {string} name @param {any[]} value */
 function cleanRules(name, value) {
+  // An unknown name is refused, not dropped: a misspelled limit must never save as no limit.
+  if (value.some((rule) => Array.isArray(rule?.deny) && rule.deny.some((/** @type {any} */ permission) => !PROJECT_PERMISSIONS.includes(permission)))) throw new Error(`${name} can only deny ${PROJECT_PERMISSIONS.join(', ')}`);
   const rules = value.map((rule) => ({ key: rule?.key, deny: Array.isArray(rule?.deny) ? PROJECT_PERMISSIONS.filter((permission) => rule.deny.includes(permission)) : null }));
   if (rules.some((rule) => (rule.key !== ALL_KEYS && !isId(rule.key)) || !rule.deny)) throw new Error(`${name} need a key and a deny list each`);
   if (new Set(rules.map((rule) => rule.key)).size !== rules.length) throw new Error(`${name} need one rule per key`);

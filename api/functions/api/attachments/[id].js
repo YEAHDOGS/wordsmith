@@ -24,8 +24,9 @@ async function load(context, allowLocked = false) {
   if (!row) throw new HttpError(404, 'Attachment not found');
   const actor = actorFor(auth);
   if (!actor.key) return { auth, actor, row, note: null };
-  // Only a key can be kept out of a note, so only a key's request looks the note up.
-  const note = await context.env.DB.prepare('SELECT project_id, agent_access, agent_keys FROM notes WHERE id = ? AND user_id = ?').bind(row.note_id, auth.user.id).first();
+  // Only a key can be kept out of a note, so only a key's request looks the note up. Purging blanks a note's limits just
+  // before its files go, so a purged note's files are already gone for keys.
+  const note = await context.env.DB.prepare('SELECT project_id, agent_access, agent_keys FROM notes WHERE id = ? AND user_id = ? AND purged_at IS NULL').bind(row.note_id, auth.user.id).first();
   if (!note || !canRead(actor, note.project_id)) throw new HttpError(404, 'Attachment not found');
   return { auth, actor, row, note: toApi(note) };
 }
