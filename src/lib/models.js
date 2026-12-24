@@ -41,12 +41,15 @@ export const ALL_KEYS = '*';
 // Which keys may change a note (notes.agent_access): any key with update access, only those in notes.agent_keys, or
 // none. A project or a note can only narrow what a key may do, never widen it.
 export const AGENT_ACCESS = ['any', 'chosen', 'none'];
-// The columns that decide what agents can reach (a note's project does, through the project's rules). A device pushes
-// whole rows, so a stale one could undo a limit set elsewhere: the store lists what was really edited under
-// ACCESS_EDITED, and sync takes nothing else in these columns (accessEdits and mergeAccess in src/lib/agent-access.js).
+// The columns that limit agents, by table. They are never saved through sync, where a device's older copy of a row could
+// undo a limit set elsewhere, but one change at a time through PATCH /api/access/:table/:id, which needs a connection.
 /** @type {Record<string, string[]>} */
-export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys', 'project_id'] };
-export const ACCESS_EDITED = 'access_edited';
+export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys'] };
+// The answer when a limit changed since the device last saw it.
+export const ACCESS_CHANGED = 'access_changed';
+// A note's project decides which keys reach it (the project's rules), so a pushed note says whether this device moved it.
+// If not, its project is only this device's copy and the server keeps its own. Builds from before this don't say.
+export const PROJECT_MOVED = 'project_moved';
 const MB = 1024 * 1024;
 // What each plan unlocks, lowest first. `level` is the Buy Me a Coffee membership_level_id, and `monthly` and `yearly`
 // its prices in USD, which place a level added later (one with no id here) at the highest plan it pays for.

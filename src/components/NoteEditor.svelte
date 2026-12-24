@@ -358,7 +358,7 @@
 
             <LabelPicker selected={note.label_ids} onchange={(label_ids) => set({ label_ids })} />
 
-            <NoteAccess {note} onchange={set} />
+            <NoteAccess {note} />
 
             <!-- On phones, copy and share live here instead of the toolbar -->
             <div class="grid grid-cols-2 divide-x divide-line border border-line sm:hidden">

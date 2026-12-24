@@ -12,9 +12,10 @@ class AgentKeys {
   #at = 0;
   /** Counts sign-outs, so a list asked for by the last account never lands in the next one's. */
   #account = 0;
-  /** Changes on their way to the server, by "key id:field": how many, and the last value it confirmed. @type {Map<string, { waiting: number, confirmed: any }>} */
-  #changes = new Map();
-  /** Changes go out one at a time, so the last switch flipped is the one that stays. @type {Promise<void>} */
+  /** Counts changes, so a list asked for before one of them is never shown after it. */
+  #revision = 0;
+  saving = $state(false);
+  /** Changes go out one at a time, so the last switch flipped is the one that stays. @type {Promise<any>} */
   #queue = Promise.resolve();
 
   async load() {
@@ -25,8 +26,13 @@ class AgentKeys {
     if (Date.now() - this.#at < FRESH_MS) return;
     const account = this.#account;
     try {
-      const { tokens } = await api('/api/tokens');
-      if (account !== this.#account) return;
+      let revision;
+      let tokens;
+      do {
+        revision = this.#revision;
+        ({ tokens } = await api('/api/tokens'));
+        if (account !== this.#account) return;
+      } while (revision !== this.#revision);
       this.list = tokens;
       this.#at = Date.now();
       this.loaded = true;
@@ -35,79 +41,61 @@ class AgentKeys {
     }
   }
 
-  /** Makes a key and returns its secret, which is never shown again ('' when refused). @param {Record<string, any>} values name and can_* */
-  async create(values) {
-    this.error = '';
+  /**
+   * Runs a change after the ones before it and shows it once the server has it. After a failure the list is fetched again: the
+   * answer may have been lost after the server saved the change.
+   * @template T @param {() => Promise<T>} send @param {(answer: T) => void} show @returns {Promise<T | null>} null when it failed
+   */
+  #change(send, show) {
     const account = this.#account;
-    try {
-      const { token, secret } = await api('/api/tokens', { method: 'POST', body: values });
-      if (account !== this.#account) return '';
-      this.list = [token, ...this.list];
-      return String(secret);
-    } catch (failure) {
-      if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
-      return '';
-    }
+    const done = this.#queue.then(() => (account === this.#account ? this.#run(send, show, account) : null));
+    this.#queue = done;
+    return done;
   }
 
-  /** Changes a key's color or permissions at once, and puts them back if the server refuses. @param {any} key @param {Record<string, any>} patch */
-  update(key, patch) {
+  /** @template T @param {() => Promise<T>} send @param {(answer: T) => void} show @param {number} account @returns {Promise<T | null>} */
+  async #run(send, show, account) {
+    this.saving = true;
     this.error = '';
-    for (const field of Object.keys(patch)) {
-      const change = this.#changes.get(`${key.id}:${field}`) ?? { waiting: 0, confirmed: key[field] };
-      this.#changes.set(`${key.id}:${field}`, { ...change, waiting: change.waiting + 1 });
-    }
-    Object.assign(key, patch);
-    const account = this.#account;
-    this.#queue = this.#queue.then(() => (account === this.#account ? this.#send(key.id, patch, account) : undefined));
-  }
-
-  /** Sends one change; the last one waiting on a field settles what is shown. @param {string} id @param {Record<string, any>} patch @param {number} account */
-  async #send(id, patch, account) {
-    let refusal = '';
+    this.#revision++;
     try {
-      await api(`/api/tokens/${id}`, { method: 'PATCH', body: patch });
+      const answer = await send();
+      if (account !== this.#account) return null;
+      this.#revision++;
+      show(answer);
+      return answer;
     } catch (failure) {
-      refusal = /** @type {Error} */ (failure).message;
-    }
-    if (account !== this.#account) return;
-    if (refusal) {
-      // The answer may have been lost after the server saved it, so what is shown must come from the server again.
+      if (account !== this.#account) return null;
+      this.#revision++;
       this.#at = 0;
       await this.load();
-      if (account !== this.#account) return;
-      this.error = refusal;
+      if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
+      return null;
+    } finally {
+      if (account === this.#account) this.saving = false;
     }
-    const shown = this.list.find((key) => key.id === id);
-    for (const [field, value] of Object.entries(patch)) {
-      const change = this.#changes.get(`${id}:${field}`);
-      if (!change) continue;
-      // After a refusal: the fresh list's value, or the last confirmed one if it couldn't be fetched.
-      change.confirmed = !refusal ? value : this.#at ? shown?.[field] : change.confirmed;
-      change.waiting--;
-      if (change.waiting) continue;
-      this.#changes.delete(`${id}:${field}`);
-      if (shown) shown[field] = change.confirmed;
-    }
+  }
+
+  /** Makes a key and returns its secret, which is never shown again ('' when refused). @param {Record<string, any>} values name and can_* */
+  async create(values) {
+    const made = await this.#change(() => api('/api/tokens', { method: 'POST', body: values }), ({ token }) => (this.list = [token, ...this.list]));
+    return made ? String(made.secret) : '';
+  }
+
+  /** Changes a key's color or permissions. @param {string} id @param {Record<string, any>} patch */
+  async update(id, patch) {
+    await this.#change(() => api(`/api/tokens/${id}`, { method: 'PATCH', body: patch }), () => Object.assign(this.list.find((key) => key.id === id) ?? {}, patch));
   }
 
   /** Stops a key working. It stays listed if the server couldn't be told. @param {string} id */
   async revoke(id) {
-    this.error = '';
-    const account = this.#account;
-    try {
-      await api(`/api/tokens/${id}`, { method: 'DELETE' });
-      this.list = this.list.filter((key) => key.id !== id);
-    } catch (failure) {
-      if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
-    }
+    await this.#change(() => api(`/api/tokens/${id}`, { method: 'DELETE' }), () => (this.list = this.list.filter((key) => key.id !== id)));
   }
 
   /** Signed out or switched account (App.svelte): the next one must not see these. */
   clear() {
-    Object.assign(this, { list: [], error: '', loaded: false });
+    Object.assign(this, { list: [], error: '', loaded: false, saving: false });
     this.#at = 0;
-    this.#changes.clear();
     this.#account++;
   }
 }

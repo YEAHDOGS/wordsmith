@@ -20,6 +20,7 @@
   let pickingColor = $state('');
   let name = $state('');
   let secret = $state('');
+  let creating = $state(false);
   /** @type {Record<string, boolean>} */
   let permissions = $state({ ...NEW_KEY_PERMISSIONS });
 
@@ -33,7 +34,10 @@
   /** @param {SubmitEvent} event */
   async function create(event) {
     event.preventDefault();
+    if (creating) return;
+    creating = true;
     const made = await agentKeys.create({ name, ...permissions });
+    creating = false;
     if (!made) return;
     secret = made;
     name = '';
@@ -43,7 +47,7 @@
   /** @param {any} key @param {string} color */
   function setColor(key, color) {
     pickingColor = '';
-    agentKeys.update(key, { color });
+    agentKeys.update(key.id, { color });
   }
 </script>
 
@@ -53,7 +57,7 @@
   <div class="flex gap-2">
     <input bind:value={name} maxlength={MAX_NAME} placeholder={TEXT.tokenName} aria-label={TEXT.tokenName}
       class="min-w-0 flex-1 border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none" />
-    <button class="spring press shrink-0 bg-accent px-4 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-40" disabled={!name.trim()}>{TEXT.create}</button>
+    <button class="spring press shrink-0 bg-accent px-4 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-40" disabled={!name.trim() || creating}>{TEXT.create}</button>
   </div>
   <KeyPermissions permissions={KEY_PERMISSIONS} allowed={allowedOf(permissions)} label={TEXT.newKey} onchange={(permission, on) => (permissions[`can_${permission}`] = on)} />
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs text-ink-faint tv:text-base">
@@ -95,7 +99,7 @@
             {/each}
           </div>
         {/if}
-        <div class="pt-2"><KeyPermissions permissions={KEY_PERMISSIONS} allowed={allowedOf(key)} label={TEXT.allowed.replace('{name}', key.name)} onchange={(permission, on) => agentKeys.update(key, { [`can_${permission}`]: on })} /></div>
+        <div class="pt-2"><KeyPermissions busy={agentKeys.saving} permissions={KEY_PERMISSIONS} allowed={allowedOf(key)} label={TEXT.allowed.replace('{name}', key.name)} onchange={(permission, on) => agentKeys.update(key.id, { [`can_${permission}`]: on })} /></div>
       </li>
     {:else}
       <li class="px-3 py-4 text-center text-xs text-ink-faint" in:fade={SWAP}>{TEXT.noTokens}</li>

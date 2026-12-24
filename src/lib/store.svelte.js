@@ -5,12 +5,11 @@
 // skips the pull right after it when one ran recently, the poll slows down once you stop using the app and stops
 // while it's hidden, and coming back only syncs if the last pull is a little stale. The server answers "nothing
 // new" polls with a single small query (api/functions/api/sync.js).
-import { accessEdits } from './agent-access.js';
 import { api, uploadFile } from './api.js';
 import { LocalDb } from './idb.js';
 import { prepareForUpload } from './compress.js';
 import { diagramBase, mergeDiagram } from './diagram.js';
-import { ACCESS_EDITED, ACCESS_FIELDS, LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, NAME_TAKEN, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
+import { ACCESS_CHANGED, ACCESS_FIELDS, LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, MODELS, NAME_TAKEN, PROJECT_MOVED, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
 import { topPosition } from './order.js';
 
 const SYNC_DEBOUNCE_MS = 2_500;
@@ -27,6 +26,9 @@ const SYNC_WAIT_POLL_MS = 50;
 const PR_REFRESH_MS = 600_000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown'];
 const UNAUTHORIZED = 401;
+const NOT_FOUND = 404;
+const NEEDS_CONNECTION = 'Changing what agents may do needs a connection. Nothing was changed.';
+const NOT_SYNCED = "The server doesn't have this yet, or it was deleted. Try again in a moment.";
 // A project created offline under a name that's taken is renamed "<name> (2)", (3)... from this number.
 const FIRST_COPY = 2;
 // An earlier " (n)" is replaced rather than stacked: "Café (2)" becomes "Café (3)", not "Café (2) (2)".
@@ -37,6 +39,9 @@ const BLOCKED_UPGRADE = 'Another wordsmith tab is open on an older version. Clos
 
 /** @param {any} value */
 const plain = (value) => JSON.parse(JSON.stringify(value));
+
+/** Just a row's access fields. @param {string} table @param {Record<string, any>} row */
+const accessOf = (table, row) => Object.fromEntries((ACCESS_FIELDS[table] ?? []).map((field) => [field, row[field]]));
 
 class Store {
   /** @type {any[]} */ projects = $state([]);
@@ -67,6 +72,7 @@ class Store {
 
   /** @type {LocalDb | null} */ #db = null;
   /** @type {Map<string, number>} outbox key "table:id" -> local version */ #outbox = new Map();
+  /** The last access fields the server gave for a row (setAccess), by "table:id". @type {Map<string, Record<string, any>>} */ #access = new Map();
   #version = 0;
   #cursor = 0;
   #again = false;
@@ -105,6 +111,7 @@ class Store {
    */
   async open(userId, sample) {
     this.close();
+    this.#access.clear();
     this.#userId = userId;
     this.demo = Boolean(sample);
     if (sample) {
@@ -187,8 +194,7 @@ class Store {
     // Demo mode is read-only: nothing changes, not even in memory. The row comes back unsaved so callers don't break.
     if (this.blockedInDemo()) return this.find(table, row.id) ?? row;
     const next = { ...plain(row), updated_at: Date.now() };
-    // Sent even when empty: it tells the server the rest of ACCESS_FIELDS is only this device's copy, not an edit.
-    if (ACCESS_FIELDS[table]) next[ACCESS_EDITED] ??= [];
+    if (table === 'notes') next[PROJECT_MOVED] ??= false;
     // A diagram's first edit since it synced notes what the server's copy looked like, and keeps that note until the
     // edit is saved: the server merges against it when an agent or another device changed the diagram meanwhile.
     if (table === 'diagrams' && !this.#outbox.has(`${table}:${next.id}`)) {
@@ -231,11 +237,57 @@ class Store {
   update(table, id, patch) {
     const current = this.find(table, id);
     if (!current) return null;
-    const next = { ...plain(current), ...patch };
-    // Adds up until the row is saved: the server's copy, which replaces this one, doesn't have it.
-    const edits = accessEdits(table, current, patch);
-    if (edits.length) next[ACCESS_EDITED] = [...new Set([...(current[ACCESS_EDITED] ?? []), ...edits])];
-    return this.#save(table, next);
+    // Stays on the row until it's saved: the server's copy, which replaces this one, doesn't have it.
+    const moved = table === 'notes' && 'project_id' in patch && patch.project_id !== current.project_id;
+    return this.#save(table, { ...plain(current), ...patch, ...(moved && { [PROJECT_MOVED]: true }) });
+  }
+
+  /**
+   * Saves what agent keys may do in a project or to a note (ACCESS_FIELDS), straight to the server: a limit that only
+   * exists on this device would protect nothing. Needs a connection.
+   * @param {'projects' | 'notes'} table @param {string} id @param {Record<string, any>} set
+   * @returns {Promise<string>} what went wrong, or ''
+   */
+  async setAccess(table, id, set) {
+    if (this.blockedInDemo()) return '';
+    const row = plain(this.find(table, id));
+    const userId = this.#userId;
+    // Rows cached on the device before migration 20261224000000 don't have the fields yet.
+    const was = Object.fromEntries(ACCESS_FIELDS[table].map((field) => [field, row[field] ?? MODELS[table][field].default]));
+    const send = () => api(`/api/access/${table}/${id}`, { method: 'PATCH', body: { set, was } });
+    let message = '';
+    try {
+      // Made on this device moments ago: the server hears about it first.
+      const answer = await send().catch(async (error) => {
+        if (error.status !== NOT_FOUND || !this.#outbox.has(`${table}:${id}`)) throw error;
+        await this.sync(true);
+        return send();
+      });
+      if (userId === this.#userId) await this.#takeAccess(table, answer.access);
+    } catch (error) {
+      const failure = /** @type {any} */ (error);
+      if (userId !== this.#userId) return '';
+      if (failure.status === UNAUTHORIZED) this.onUnauthorized();
+      if (failure.code === ACCESS_CHANGED) await this.#takeAccess(table, failure.data.access);
+      message = failure instanceof TypeError ? NEEDS_CONNECTION : failure.status === NOT_FOUND ? NOT_SYNCED : failure.message;
+    }
+    return message;
+  }
+
+  /** Shows a row's access fields as the server just gave them, leaving local edits to the rest alone. @param {'projects' | 'notes'} table @param {Record<string, any>} access */
+  async #takeAccess(table, access) {
+    this.#access.set(`${table}:${access.id}`, access);
+    const current = this.find(table, access.id);
+    if (!current) return;
+    const next = { ...plain(current), ...accessOf(table, access) };
+    this.#upsertLocal(table, next);
+    await this.#db?.put(table, [next]);
+  }
+
+  /** A row from sync, unless it was read before the last access change made here: then with that change on it. @param {Table} table @param {any} row */
+  #withAccess(table, row) {
+    const access = this.#access.get(`${table}:${row.id}`);
+    return access && access.updated_at > row.updated_at ? { ...row, ...accessOf(table, access) } : row;
   }
 
   /** Tombstones a row; every device drops it on its next sync. @param {Table} table @param {string} id */
@@ -350,7 +402,8 @@ class Store {
       const saved = [];
       let rejection = '';
       for (const table of SYNCED) {
-        for (const row of result.saved[table] || []) {
+        for (const answered of result.saved[table] || []) {
+          const row = this.#withAccess(table, answered);
           const key = `${table}:${row.id}`;
           const sentVersion = batch.find(([sent]) => sent === key)?.[1];
           // Edited again while this push was in flight? Keep the newer local copy queued. A diagram also takes in what
@@ -358,6 +411,14 @@ class Store {
           if (this.#outbox.get(key) !== sentVersion) {
             const local = table === 'diagrams' ? this.find(table, row.id) : null;
             const sentRow = sentRows.get(key);
+            if (table === 'notes' && sentRow) {
+              // The move that was sent is done; only one made since then is still this device's to send.
+              const current = plain(this.find(table, row.id));
+              const moved = current.project_id !== sentRow.project_id;
+              const kept = { ...current, ...accessOf(table, row), [PROJECT_MOVED]: moved, ...(!moved && { project_id: row.project_id }) };
+              this.#upsertLocal(table, kept);
+              this.#db?.put(table, [kept]);
+            }
             if (local && sentRow && !row.deleted_at) {
               const rebased = { ...mergeDiagram(row, plain(local), diagramBase(sentRow)), base: diagramBase(row) };
               this.#upsertLocal(table, rebased);
@@ -439,7 +500,8 @@ class Store {
       }
       this.#verified = true;
       for (const table of SYNCED) {
-        const incoming = (result[table] || []).filter((/** @type {any} */ row) => !this.#outbox.has(`${table}:${row.id}`));
+        const incoming = (result[table] || []).filter((/** @type {any} */ row) => !this.#outbox.has(`${table}:${row.id}`))
+          .map((/** @type {any} */ row) => this.#withAccess(table, row));
         for (const row of incoming) this.#upsertLocal(table, row);
         await this.#db?.put(table, incoming);
       }

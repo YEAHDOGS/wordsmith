@@ -15,6 +15,7 @@ import * as authDevice from './functions/api/auth/device/index.js';
 import * as authDevicePoll from './functions/api/auth/device/poll.js';
 import * as authStart from './functions/api/auth/[provider]/start.js';
 import * as authCallback from './functions/api/auth/[provider]/callback.js';
+import * as access from './functions/api/access/[table]/[id].js';
 import * as tokens from './functions/api/tokens/index.js';
 import * as token from './functions/api/tokens/[id].js';
 import * as prsRefresh from './functions/api/prs/refresh.js';
@@ -77,6 +78,7 @@ const ROUTES = [
   ['/api/auth/device/poll', authDevicePoll, false],
   ['/api/auth/:provider/start', authStart, false],
   ['/api/auth/:provider/callback', authCallback, false],
+  ['/api/access/:table/:id', access, false],
   ['/api/tokens', tokens, false],
   ['/api/tokens/:id', token, false],
   ['/api/prs/refresh', prsRefresh, false],

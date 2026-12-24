@@ -4,11 +4,11 @@
   import Check from '@lucide/svelte/icons/check';
   import TEXT from './agent-keys.json';
 
-  /** @type {{ permissions: readonly string[], allowed: string[], label: string, onchange: (permission: string, on: boolean) => void, locked?: string[] }} locked: off because of the key itself, so it can't be switched here */
-  let { permissions, allowed, label, onchange, locked = [] } = $props();
+  /** @type {{ permissions: readonly string[], allowed: string[], label: string, onchange: (permission: string, on: boolean) => void, locked?: string[], busy?: boolean }} busy: a change is being saved. locked: off because of the key itself, so it can't be switched here */
+  let { permissions, allowed, label, onchange, locked = [], busy = false } = $props();
 </script>
 
-<div class="grid gap-px border border-line bg-line" style:grid-template-columns="repeat({permissions.length}, minmax(0, 1fr))" role="group" aria-label={label}>
+<div class="grid gap-px border border-line bg-line" style:grid-template-columns="repeat({permissions.length}, minmax(0, 1fr))" role="group" aria-label={label} aria-busy={busy}>
   {#each permissions as permission (permission)}
     {@const name = /** @type {keyof typeof TEXT.permissions} */ (permission)}
     {@const isLocked = locked.includes(permission)}
