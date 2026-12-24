@@ -20,7 +20,10 @@ class AgentKeys {
 
   async load() {
     // The demo has no account, so there is nothing to fetch.
-    if (demoMode.get()) return;
+    if (demoMode.get()) {
+      this.loaded = true;
+      return;
+    }
     // An error left by an earlier change says nothing about the list.
     this.error = '';
     if (Date.now() - this.#at < FRESH_MS) return;

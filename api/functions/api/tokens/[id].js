@@ -3,12 +3,18 @@
 // DELETE /api/tokens/:id - revokes an agent API token immediately.
 import { requireAuth } from '../../../lib/auth.js';
 import { HttpError, json, readJson } from '../../../lib/http.js';
+import { rateLimit } from '../../../lib/rate-limit.js';
 import { keyPermissions } from '../../../lib/tokens.js';
 import { COLORS } from '../../../../src/lib/models.js';
+
+// Changes only: revoking a key must always work.
+const EDIT_LIMIT = 300;
+const EDIT_WINDOW_MS = 600_000;
 
 /** @param {{ request: Request, env: Record<string, any>, params: { id: string } }} context */
 export async function onRequestPatch(context) {
   const { user } = await requireAuth(context);
+  await rateLimit(context.env, `token-edit:${user.id}`, EDIT_LIMIT, EDIT_WINDOW_MS);
   const input = await readJson(context.request);
   const { color } = input;
   if (color !== undefined && !COLORS.includes(color)) throw new HttpError(400, `color must be one of ${COLORS.join(', ')}`);

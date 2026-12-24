@@ -3,7 +3,7 @@
 // tombstone so offline devices still learn about the delete. Rows are purged by age (checked during sync, at most
 // every PURGE_CHECK_MS per user per isolate, so there are no cron triggers or extra Workers), or right away by
 // "Delete forever" and "Empty trash" (POST /api/trash).
-import { MODELS, TRASH_MS, TRASH_TABLES } from '../../src/lib/models.js';
+import { ACCESS_FIELDS, MODELS, TRASH_MS, TRASH_TABLES } from '../../src/lib/models.js';
 import { MAX_BIND_PARAMS, dbValue, toApi } from './rows.js';
 
 // Rows purged per table per pass; a backlog clears over the next passes.
@@ -25,11 +25,12 @@ const PURGED_SERVER_FIELDS = {
   },
 };
 // What a purged row keeps: nothing anyone wrote. Every writable field goes back to its MODELS default, so only the
-// id, the owner and the timestamps remain (plus a project's name_key, cleared below).
+// id, the owner and the timestamps remain (plus a project's name_key, cleared below). A project also keeps its
+// agent_rules: designs stay linked to it, and dropping the rules would show them to keys the owner shut out.
 /** @type {Record<string, Record<string, any>>} */
 const PURGED_FIELDS = Object.fromEntries(TRASH_TABLES.map((table) =>
   [table, {
-    ...Object.fromEntries(Object.entries(MODELS[table]).map(([column, rule]) => [column, rule.default])),
+    ...Object.fromEntries(Object.entries(MODELS[table]).filter(([column]) => table !== 'projects' || !ACCESS_FIELDS.projects.includes(column)).map(([column, rule]) => [column, rule.default])),
     ...(PURGED_SERVER_FIELDS[/** @type {keyof typeof PURGED_SERVER_FIELDS} */ (table)] || {}),
   }]));
 // Same as PURGED_FIELDS, as D1 stores it, for the purge UPDATE: "column = ?" pairs and their bound values.

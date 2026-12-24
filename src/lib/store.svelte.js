@@ -9,7 +9,7 @@ import { api, uploadFile } from './api.js';
 import { LocalDb } from './idb.js';
 import { prepareForUpload } from './compress.js';
 import { diagramBase, mergeDiagram } from './diagram.js';
-import { ACCESS_CHANGED, ACCESS_FIELDS, LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, MODELS, MOVED_FROM, NAME_TAKEN, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
+import { ACCESS_CHANGED, ACCESS_FIELDS, LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, MODELS, MOVABLE, MOVED_FROM, NAME_TAKEN, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
 import { topPosition } from './order.js';
 
 const SYNC_DEBOUNCE_MS = 2_500;
@@ -201,7 +201,7 @@ class Store {
     // Demo mode is read-only: nothing changes, not even in memory. The row comes back unsaved so callers don't break.
     if (this.blockedInDemo()) return this.find(table, row.id) ?? row;
     const next = { ...plain(row), updated_at: Date.now() };
-    if (table === 'notes') next[MOVED_FROM] ??= [];
+    if (MOVABLE.includes(table)) next[MOVED_FROM] ??= [];
     // A diagram's first edit since it synced notes what the server's copy looked like, and keeps that note until the
     // edit is saved: the server merges against it when an agent or another device changed the diagram meanwhile.
     if (table === 'diagrams' && !this.#outbox.has(`${table}:${next.id}`)) {
@@ -245,7 +245,7 @@ class Store {
     const current = this.find(table, id);
     if (!current) return null;
     // Stays on the row until it's saved: the server's copy, which replaces this one, doesn't have it.
-    const moved = table === 'notes' && 'project_id' in patch && patch.project_id !== current.project_id;
+    const moved = MOVABLE.includes(table) && 'project_id' in patch && patch.project_id !== current.project_id;
     return this.#save(table, { ...plain(current), ...patch, ...(moved && { [MOVED_FROM]: [...new Set([...(plain(current)[MOVED_FROM] ?? []), current.project_id])] }) });
   }
 
@@ -435,15 +435,18 @@ class Store {
             const found = table === 'notes' ? this.find(table, row.id) : null;
             // Gone when the account was switched during the push.
             if (found && sentRow) {
-              // The move that was sent is done; only one made since then is still this device's to send.
+              // The move that was sent is done; only one made since then is still this device's to send. It started from
+              // the project that was sent, whatever the server answered: if that differs, another device's move stands.
               const current = plain(found);
               const moved = current.project_id !== sentRow.project_id;
-              const kept = { ...current, ...accessOf(table, row), [MOVED_FROM]: moved ? [row.project_id] : [], ...(!moved && { project_id: row.project_id }) };
+              const kept = { ...current, ...accessOf(table, row), [MOVED_FROM]: moved ? [sentRow.project_id] : [], ...(!moved && { project_id: row.project_id }) };
               this.#upsertLocal(table, kept);
               this.#db?.put(table, [kept]);
             }
             if (local && sentRow && !row.deleted_at) {
-              const rebased = { ...mergeDiagram(row, plain(local), diagramBase(sentRow)), base: diagramBase(row) };
+              const current = plain(local);
+              const movedFrom = current.project_id !== sentRow.project_id ? [sentRow.project_id] : [];
+              const rebased = { ...mergeDiagram(row, current, diagramBase(sentRow)), base: diagramBase(row), [MOVED_FROM]: movedFrom };
               this.#upsertLocal(table, rebased);
               this.#db?.put(table, [rebased]);
             }

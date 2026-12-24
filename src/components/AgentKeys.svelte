@@ -102,7 +102,7 @@
         <div class="pt-2"><KeyPermissions busy={agentKeys.saving} permissions={KEY_PERMISSIONS} allowed={allowedOf(key)} label={TEXT.allowed.replace('{name}', key.name)} onchange={(permission, on) => agentKeys.update(key.id, { [`can_${permission}`]: on })} /></div>
       </li>
     {:else}
-      <li class="px-3 py-4 text-center text-xs text-ink-faint" in:fade={SWAP}>{TEXT.noTokens}</li>
+      {#if agentKeys.loaded || !agentKeys.error}<li class="px-3 py-4 text-center text-xs text-ink-faint" in:fade={SWAP}>{agentKeys.loaded ? TEXT.noTokens : TEXT.loading}</li>{/if}
     {/each}
   </ul>
 </div>

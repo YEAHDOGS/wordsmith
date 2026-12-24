@@ -101,7 +101,7 @@ export async function onRequestPost(context) {
       // What limits agents is saved by PATCH /api/access only; here it is just the device's copy, maybe an old one.
       for (const field of ACCESS_FIELDS[table] ?? []) delete row[field];
       const before = existing.get(row.id);
-      if (before && Array.isArray(row[MOVED_FROM]) && !row[MOVED_FROM].includes(before.project_id)) delete row.project_id;
+      if (before && Array.isArray(row[MOVED_FROM]) && !row[MOVED_FROM].includes(before.project_id)) row.project_id = before.project_id;
     }
 
     if (table === 'notes') {
