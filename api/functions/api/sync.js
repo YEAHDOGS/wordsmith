@@ -11,7 +11,8 @@ import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
 import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
-import { ACCESS_EDITED, ACCESS_FIELDS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { mergeAccess } from '../../../src/lib/agent-access.js';
+import { ALL_KEYS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, MODELS, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
 import { ERASED_DIAGRAM } from '../../lib/diagrams.js';
 import { eraseTapeAudio } from '../../lib/tapes.js';
@@ -23,6 +24,8 @@ const CURSOR_OVERLAP_MS = 5_000;
 // after edits, so a few devices stay far below these; a runaway loop hits 429 and backs off instead of eating quota.
 const SYNC_LIMIT = 300;
 const SYNC_WINDOW_MS = 600_000;
+/** The column that lists agent keys, by table. @type {Record<string, string>} */
+const KEY_LISTS = { projects: 'agent_rules', notes: 'agent_keys' };
 
 /** @param {{ request: Request, env: Record<string, any>, waitUntil?: (promise: Promise<any>) => void }} context */
 export async function onRequestGet(context) {
@@ -90,15 +93,16 @@ export async function onRequestPost(context) {
   const now = Date.now();
 
   for (const table of SYNCED_TABLES) {
-    const incoming = (Array.isArray(body[table]) ? body[table] : []).filter((/** @type {any} */ row) => {
+    let incoming = (Array.isArray(body[table]) ? body[table] : []).filter((/** @type {any} */ row) => {
       if (isId(row?.id)) return true;
       rejected.push({ id: row?.id, error: 'invalid id' });
       return false;
     });
     if (!incoming.length) continue;
-    // A device's older copy of a row must never undo what the owner took away from agents (ACCESS_FIELDS).
-    for (const row of incoming) if (!row[ACCESS_EDITED]) for (const field of ACCESS_FIELDS[table] ?? []) delete row[field];
     const existing = await loadByIds(env, table, auth.user.id, incoming.map((/** @type {any} */ row) => row.id));
+    // A device's older copy of a row must never undo what the owner took away from agents (ACCESS_FIELDS).
+    incoming = incoming.map((/** @type {any} */ row) => (existing.has(row.id) ? mergeAccess(table, existing.get(row.id) ?? {}, row) : row));
+    await dropRevokedKeys(env, auth.user.id, table, incoming);
 
     if (table === 'notes') {
       const changes = [];
@@ -184,6 +188,20 @@ export async function onRequestPost(context) {
     }
   }
   return json({ saved, rejected, server_time: now });
+}
+
+/**
+ * Takes revoked keys out of the key lists (agent_rules, agent_keys) that outgrew their cap, which only they can fill:
+ * an account holds at most MAX_KEYS working keys. Done here because only the server knows for sure which are revoked.
+ * @param {Record<string, any>} env @param {string} userId @param {string} table @param {any[]} rows changed in place
+ */
+async function dropRevokedKeys(env, userId, table, rows) {
+  const field = KEY_LISTS[table];
+  const full = field ? rows.filter((row) => Array.isArray(row[field]) && row[field].length > /** @type {any} */ (MODELS[table][field]).max) : [];
+  if (!full.length) return;
+  const { results } = await env.DB.prepare('SELECT id FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL').bind(userId).all();
+  const working = new Set([ALL_KEYS, ...results.map((/** @type {any} */ token) => token.id)]);
+  for (const row of full) row[field] = row[field].filter((/** @type {any} */ item) => working.has(item?.key ?? item));
 }
 
 /**

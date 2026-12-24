@@ -5,6 +5,7 @@
 // skips the pull right after it when one ran recently, the poll slows down once you stop using the app and stops
 // while it's hidden, and coming back only syncs if the last pull is a little stale. The server answers "nothing
 // new" polls with a single small query (api/functions/api/sync.js).
+import { accessEdits } from './agent-access.js';
 import { api, uploadFile } from './api.js';
 import { LocalDb } from './idb.js';
 import { prepareForUpload } from './compress.js';
@@ -186,6 +187,8 @@ class Store {
     // Demo mode is read-only: nothing changes, not even in memory. The row comes back unsaved so callers don't break.
     if (this.blockedInDemo()) return this.find(table, row.id) ?? row;
     const next = { ...plain(row), updated_at: Date.now() };
+    // Sent even when empty: it tells the server the rest of ACCESS_FIELDS is only this device's copy, not an edit.
+    if (ACCESS_FIELDS[table]) next[ACCESS_EDITED] ??= [];
     // A diagram's first edit since it synced notes what the server's copy looked like, and keeps that note until the
     // edit is saved: the server merges against it when an agent or another device changed the diagram meanwhile.
     if (table === 'diagrams' && !this.#outbox.has(`${table}:${next.id}`)) {
@@ -228,8 +231,11 @@ class Store {
   update(table, id, patch) {
     const current = this.find(table, id);
     if (!current) return null;
-    const accessEdited = ACCESS_FIELDS[table]?.some((field) => field in patch);
-    return this.#save(table, { ...plain(current), ...patch, ...(accessEdited && { [ACCESS_EDITED]: true }) });
+    const next = { ...plain(current), ...patch };
+    // Adds up until the row is saved: the server's copy, which replaces this one, doesn't have it.
+    const edits = accessEdits(table, current, patch);
+    if (edits.length) next[ACCESS_EDITED] = [...new Set([...(current[ACCESS_EDITED] ?? []), ...edits])];
+    return this.#save(table, next);
   }
 
   /** Tombstones a row; every device drops it on its next sync. @param {Table} table @param {string} id */

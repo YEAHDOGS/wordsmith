@@ -6,7 +6,7 @@
   import { agentKeys } from '../lib/agent-keys.svelte.js';
   import { deniedIn, withRule } from '../lib/agent-access.js';
   import { store } from '../lib/store.svelte.js';
-  import { ALL_KEYS, KEY_PERMISSIONS, MAX_KEYS, PROJECT_PERMISSIONS } from '../lib/models.js';
+  import { ALL_KEYS, KEY_PERMISSIONS, PROJECT_PERMISSIONS } from '../lib/models.js';
   import { BOX, HEADING, HINT } from './settings-styles.js';
   import TEXT from './agent-keys.json';
 
@@ -32,14 +32,8 @@
 
   /** @param {string} id @param {string} permission @param {boolean} on */
   function change(id, permission, on) {
-    // Rules of keys not in the list stay (a key just made on another device), until they'd overfill it (one per key, plus
-    // ALL_KEYS): then they are revoked ones.
-    const next = withRule(rules, id, permission, on);
-    const full = next.length > MAX_KEYS + 1;
-    // Which ones are revoked is only known once the list is here; guessing would drop the rules of working keys.
-    if (full && !agentKeys.loaded) return void agentKeys.load();
-    const agent_rules = full ? next.filter((rule) => rows.some((row) => row.id === rule.key)) : next;
-    store.update('projects', project.id, { agent_rules });
+    // Rules of revoked keys stay until the server drops them (api/functions/api/sync.js); this device can't be sure which they are.
+    store.update('projects', project.id, { agent_rules: withRule(rules, id, permission, on) });
   }
 
   /** Drops a key's own rule. The switches alone can't always: one that is off in Settings can't be turned back on here. @param {string} id */

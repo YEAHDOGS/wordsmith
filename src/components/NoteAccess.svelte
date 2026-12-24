@@ -6,7 +6,7 @@
   import { slide } from 'svelte/transition';
   import Segmented from './Segmented.svelte';
   import { agentKeys } from '../lib/agent-keys.svelte.js';
-  import { AGENT_ACCESS, MAX_KEYS } from '../lib/models.js';
+  import { AGENT_ACCESS } from '../lib/models.js';
   import TEXT from './agent-keys.json';
 
   /** @type {{ note: any, onchange: (patch: Record<string, any>) => void }} */
@@ -21,10 +21,9 @@
     if (access === 'chosen') agentKeys.load();
   });
 
-  /** Ticks or unticks a key. Ids not in the list stay (a key just made on another device), until they'd overfill it: then they are revoked ones. @param {string} id */
+  /** Ticks or unticks a key. Ids of revoked keys stay until the server drops them (api/functions/api/sync.js). @param {string} id */
   function toggle(id) {
-    const next = chosen.includes(id) ? chosen.filter((/** @type {string} */ key) => key !== id) : [...chosen, id];
-    onchange({ agent_keys: next.length > MAX_KEYS ? next.filter((/** @type {string} */ key) => agentKeys.list.some((live) => live.id === key)) : next });
+    onchange({ agent_keys: chosen.includes(id) ? chosen.filter((/** @type {string} */ key) => key !== id) : [...chosen, id] });
   }
 </script>
 

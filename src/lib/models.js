@@ -41,10 +41,11 @@ export const ALL_KEYS = '*';
 // Which keys may change a note (notes.agent_access): any key with update access, only those in notes.agent_keys, or
 // none. A project or a note can only narrow what a key may do, never widen it.
 export const AGENT_ACCESS = ['any', 'chosen', 'none'];
-// The columns that limit agents. A device pushes whole rows, so a stale one could undo a limit set elsewhere: sync only
-// takes these from a row marked ACCESS_EDITED, which the store sets when the edit was to one of them.
+// The columns that decide what agents can reach (a note's project does, through the project's rules). A device pushes
+// whole rows, so a stale one could undo a limit set elsewhere: the store lists what was really edited under
+// ACCESS_EDITED, and sync takes nothing else in these columns (accessEdits and mergeAccess in src/lib/agent-access.js).
 /** @type {Record<string, string[]>} */
-export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys'] };
+export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys', 'project_id'] };
 export const ACCESS_EDITED = 'access_edited';
 const MB = 1024 * 1024;
 // What each plan unlocks, lowest first. `level` is the Buy Me a Coffee membership_level_id, and `monthly` and `yearly`
