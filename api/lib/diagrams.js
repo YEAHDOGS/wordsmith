@@ -174,6 +174,7 @@ export async function createDiagram(env, userId, actor, input) {
   const body = /** @type {Record<string, any>} */ (input);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name) throw new HttpError(BAD_REQUEST, 'name is required');
+  requirePermission(actor, 'create');
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM diagrams WHERE user_id = ? AND deleted_at IS NULL').bind(userId).first();
   if (Number(count?.n) >= MAX_DIAGRAMS) throw new HttpError(BAD_REQUEST, `You can have at most ${MAX_DIAGRAMS} diagrams; delete one first`);
   const project = await resolveProject(env, userId, actor, body.project);

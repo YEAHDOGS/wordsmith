@@ -35,7 +35,10 @@
     // Rules of keys not in the list stay (a key just made on another device), until they'd overfill it (one per key, plus
     // ALL_KEYS): then they are revoked ones.
     const next = withRule(rules, id, permission, on);
-    const agent_rules = next.length > MAX_KEYS + 1 ? next.filter((rule) => rows.some((row) => row.id === rule.key)) : next;
+    const full = next.length > MAX_KEYS + 1;
+    // Which ones are revoked is only known once the list is here; guessing would drop the rules of working keys.
+    if (full && !agentKeys.loaded) return void agentKeys.load();
+    const agent_rules = full ? next.filter((rule) => rows.some((row) => row.id === rule.key)) : next;
     store.update('projects', project.id, { agent_rules });
   }
 
