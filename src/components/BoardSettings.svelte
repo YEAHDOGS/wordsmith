@@ -197,7 +197,7 @@
     {/if}
 
     {#if project}
-      <section class="{CARD} lg:col-span-2" use:reveal={3}><ProjectAccess {project} /></section>
+      <section class="{CARD} lg:col-span-2" use:reveal={3}>{#key project.id}<ProjectAccess {project} />{/key}</section>
     {/if}
 
     <section class="{CARD} lg:col-span-2" use:reveal={project ? 4 : 0}>

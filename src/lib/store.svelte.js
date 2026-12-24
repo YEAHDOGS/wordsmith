@@ -439,7 +439,7 @@ class Store {
         if (error.status < SERVER_ERROR) await this.#unsend(moving).catch(() => {});
         throw error;
       });
-      await this.#unsend(moving.filter(({ id }) => result.rejected.some((/** @type {any} */ refused) => refused.id === id)));
+      await this.#unsend(moving.filter(({ table, id }) => result.rejected.some((/** @type {any} */ refused) => refused.id === id && (!refused.table || refused.table === table))));
       const saved = [];
       let rejection = '';
       for (const table of SYNCED) {
