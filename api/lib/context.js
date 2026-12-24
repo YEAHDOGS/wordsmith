@@ -43,7 +43,7 @@ export async function eventsFeed(env, userId, actor, query) {
   const limit = bounded(query, 'limit', DEFAULT_EVENTS, MAX_EVENTS);
   const { results } = await env.DB.prepare(
     `SELECT e.id, e.note_id, n.title AS note_title, n.project_id, e.type, e.actor_type, e.actor_name, e.data, e.created_at
-     FROM note_events e LEFT JOIN notes n ON n.id = e.note_id AND n.user_id = e.user_id
+     FROM note_events e JOIN notes n ON n.id = e.note_id AND n.user_id = e.user_id
      WHERE e.user_id = ?1 AND (e.created_at > ?2 OR (?3 != '' AND e.created_at = ?2 AND e.id > ?3)) AND n.purged_at IS NULL${outsideSql('n.project_id', '?5')} ORDER BY e.created_at, e.id LIMIT ?4`,
   ).bind(userId, since, after, limit + 1, deniedProjects(actor, 'read')).all();
   const more = results.length > limit;
