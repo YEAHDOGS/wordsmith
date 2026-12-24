@@ -17,7 +17,7 @@ Google Keep style notes, labels and projects, plus feature requests that AI agen
 
 Every step is written to an append-only, server-stamped `note_events` timeline showing who did it (you, the agent's token name, or GitHub) and when. Open any note to see it on the timeline spine.
 
-Sign in with GitHub, Google or Apple. Agents use personal API tokens from **Settings**. Its **Connect an agent** card walks through hooking up T3 Code (or any agent) and has two copy-paste prompts: the standing instructions for CLAUDE.md / AGENTS.md, and the triage prompt for scheduled runs. `GET /api/v1` describes the whole agent API.
+Sign in with GitHub, Google or Apple. Agents use personal API keys from **Settings**, where each key gets its own access: every key reads, and Add, Edit and Delete are switches (a new key starts without Delete). Each project's settings can take Read, Add, Edit or Delete away from every key or a single one. A note's **Agents can edit this note** control narrows that further: any key, chosen keys, or read only. Its **Connect an agent** card walks through hooking up T3 Code (or any agent) and has two copy-paste prompts: the standing instructions for CLAUDE.md / AGENTS.md, and the triage prompt for scheduled runs. `GET /api/v1` describes the whole agent API.
 
 ## Agent triage and the daily batch PR
 

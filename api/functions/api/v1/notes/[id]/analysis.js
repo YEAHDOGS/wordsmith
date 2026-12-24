@@ -15,7 +15,7 @@ function triage(note) {
 
 /** @param {{ env: Record<string, any>, data: Record<string, any>, params: { id: string } }} context */
 export async function onRequestGet({ env, data, params }) {
-  return json({ analysis: triage(await getNote(env, data.auth.user.id, params.id)) });
+  return json({ analysis: triage(await getNote(env, data.auth.user.id, data.actor, params.id)) });
 }
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any>, params: { id: string } }} context */

@@ -9,7 +9,7 @@ import { api, uploadFile } from './api.js';
 import { LocalDb } from './idb.js';
 import { prepareForUpload } from './compress.js';
 import { diagramBase, mergeDiagram } from './diagram.js';
-import { LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, NAME_TAKEN, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
+import { ACCESS_EDITED, ACCESS_FIELDS, LEGACY_PRIORITY, MAX_NAME, MAX_SYNC_BATCH, NAME_TAKEN, SYNCED_TABLES as SYNCED, newRow, projectKey } from './models.js';
 import { topPosition } from './order.js';
 
 const SYNC_DEBOUNCE_MS = 2_500;
@@ -228,7 +228,8 @@ class Store {
   update(table, id, patch) {
     const current = this.find(table, id);
     if (!current) return null;
-    return this.#save(table, { ...plain(current), ...patch });
+    const accessEdited = ACCESS_FIELDS[table]?.some((field) => field in patch);
+    return this.#save(table, { ...plain(current), ...patch, ...(accessEdited && { [ACCESS_EDITED]: true }) });
   }
 
   /** Tombstones a row; every device drops it on its next sync. @param {Table} table @param {string} id */

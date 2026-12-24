@@ -4,6 +4,8 @@ import { requireAuth } from '../../../lib/auth.js';
 import { bucket, release, streamFile } from '../../../lib/attachments.js';
 import { HttpError, json } from '../../../lib/http.js';
 import { actorFor } from '../../../lib/notes.js';
+import { canRead, requireNoteAccess, requirePermission } from '../../../lib/permissions.js';
+import { toApi } from '../../../lib/rows.js';
 import { TRIAL_ENDED, isId } from '../../../../src/lib/models.js';
 
 const PAYMENT_REQUIRED = 402;
@@ -20,7 +22,12 @@ async function load(context, allowLocked = false) {
   const row = await context.env.DB.prepare('SELECT * FROM attachments WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
     .bind(context.params.id, auth.user.id).first();
   if (!row) throw new HttpError(404, 'Attachment not found');
-  return { auth, row };
+  const actor = actorFor(auth);
+  if (!actor.key) return { auth, actor, row, note: null };
+  // Only a key can be kept out of a note, so only a key's request looks the note up.
+  const note = await context.env.DB.prepare('SELECT project_id, agent_access, agent_keys FROM notes WHERE id = ? AND user_id = ?').bind(row.note_id, auth.user.id).first();
+  if (!note || !canRead(actor, note.project_id)) throw new HttpError(404, 'Attachment not found');
+  return { auth, actor, row, note: toApi(note) };
 }
 
 /** @param {{ request: Request, env: Record<string, any>, params: { id: string } }} context */
@@ -33,10 +40,13 @@ export async function onRequestGet(context) {
 export async function onRequestDelete(context) {
   const { env } = context;
   const files = bucket(env);
-  const { auth, row } = await load(context);
+  const { auth, actor, row, note } = await load(context);
+  if (note) {
+    requirePermission(actor, 'delete', note.project_id);
+    requireNoteAccess(actor, note);
+  }
   await files.delete(row.r2_key);
   const now = Date.now();
-  const actor = actorFor(auth);
   const deleted = await env.DB.prepare(`UPDATE attachments
     SET note_id = '', r2_key = '', name = '', type = '', size = 0, deleted_at = ?, updated_at = ?
     WHERE id = ? AND user_id = ? AND deleted_at IS NULL RETURNING id`)

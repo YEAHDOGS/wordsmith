@@ -1,0 +1,38 @@
+{
+  "tokens": "Agent API keys",
+  "tokensHint": "One key per agent (claude, codex, muse…), over MCP or HTTP. Choose what each may do besides read; a change applies to its next request. Project settings and each note can narrow it further.",
+  "tokenName": "Key name, e.g. claude",
+  "create": "Create",
+  "newKey": "What the new key may do",
+  "allowed": "What {name} may do",
+  "permissions": { "read": "Read", "create": "Add", "update": "Edit", "delete": "Delete" },
+  "permissionHints": {
+    "read": "See the project, its notes, files, designs and history",
+    "create": "File new notes, projects, designs and tapes",
+    "update": "Claim work, report status, change text, triage and attach files",
+    "delete": "Delete designs and attached files, archive notes, blank out text and remove design boxes. No key can delete a note or a project."
+  },
+  "secretOnce": "Copy this now. It is shown only once.",
+  "revoke": "Revoke",
+  "lastUsed": "last used",
+  "never": "never used",
+  "noTokens": "No keys yet.",
+  "tokenColor": "Note color for {name}: every note it creates takes this color",
+  "noteAccess": "Agents can edit this note",
+  "access": { "any": "Any key", "chosen": "Chosen keys", "none": "Read only" },
+  "accessHints": {
+    "any": "Every key with Edit access here can change it.",
+    "chosen": "Only the keys you tick can change it. The rest can read it.",
+    "none": "No key can change it. They can still read it."
+  },
+  "noEdit": "Edit is off for this key in Settings",
+  "makeKey": "No keys yet. Make one in Settings.",
+  "projectAccess": "Agent access",
+  "projectAccessHint": "What each API key may do in this project, over MCP or HTTP. Turn Read off and the project doesn't exist for that key. A project can only take away from what the key may do in Settings.",
+  "everyKey": "Every key",
+  "everyKeyHint": "Keys without their own setting, and any you make later",
+  "follows": "Same as Every key",
+  "own": "Its own setting",
+  "offInSettings": "Off for this key in Settings",
+  "loading": "Loading your keys…"
+}

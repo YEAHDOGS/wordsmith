@@ -3,6 +3,8 @@
 import { requireAuth } from '../../../lib/auth.js';
 import { refreshPullRequests } from '../../../lib/github.js';
 import { json } from '../../../lib/http.js';
+import { actorFor } from '../../../lib/notes.js';
+import { requirePermission } from '../../../lib/permissions.js';
 import { rateLimit } from '../../../lib/rate-limit.js';
 
 const REFRESH_LIMIT = 30;
@@ -11,6 +13,7 @@ const REFRESH_WINDOW_MS = 600_000;
 /** @param {{ request: Request, env: Record<string, any> }} context */
 export async function onRequestPost(context) {
   const auth = await requireAuth(context, { allowToken: true });
+  requirePermission(actorFor(auth), 'update');
   await rateLimit(context.env, `prs:${auth.user.id}`, REFRESH_LIMIT, REFRESH_WINDOW_MS);
   const updated = await refreshPullRequests(context.env, auth.user.id);
   return json({ updated: updated.length });

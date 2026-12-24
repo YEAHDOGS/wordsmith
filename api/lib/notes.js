@@ -3,6 +3,7 @@
 import { LEGACY_PRIORITY, cleanRow, newRow } from '../../src/lib/models.js';
 import { POSITION_STEP, TOP_LIMIT, topPosition } from '../../src/lib/order.js';
 import { HttpError } from './http.js';
+import { requireMove, requireNoteAccess, requirePermission, requireTextKept } from './permissions.js';
 import { upsertStatement } from './rows.js';
 import { settleTrash } from './trash.js';
 
@@ -12,12 +13,13 @@ const STATE_IN_PROGRESS = 'in_progress';
 const STATE_COMPLETE = 'complete';
 const FEATURE_KIND = 'feature';
 const DEFAULT_COLOR = 'default';
+const OWNER_FIELDS = ['public', 'agent_access', 'agent_keys'];
 
-/** @typedef {{ type: 'user' | 'agent' | 'github', name: string, color?: string }} Actor color: an agent token's note color */
+/** @typedef {{ type: 'user' | 'agent' | 'github', name: string, color?: string, key?: import('./permissions.js').AgentKey }} Actor color: an agent token's note color; key: what that token may do */
 
 /** Who is acting, for the timeline. Agents go by their token's name, which the auth lookup already read. @param {import('./auth.js').Auth} auth @returns {Actor} */
 export function actorFor(auth) {
-  return auth.via === 'token' ? { type: 'agent', name: auth.tokenName || 'agent', color: auth.tokenColor } : { type: 'user', name: auth.user.name || 'you' };
+  return auth.via === 'token' ? { type: 'agent', name: auth.tokenName || 'agent', color: auth.tokenColor, key: auth.key } : { type: 'user', name: auth.user.name || 'you' };
 }
 
 /**
@@ -102,12 +104,18 @@ export async function saveNotes(env, userId, actor, changes) {
     } catch (error) {
       throw new HttpError(400, /** @type {Error} */ (error).message);
     }
-    // Publishing is the owner's call: agent tokens and GitHub can never make a note public.
-    if (actor.type !== 'user') delete cleaned.public;
+    // Publishing, and which keys may change a note, are the owner's call: agent tokens and GitHub can't touch them.
+    if (actor.type !== 'user') for (const field of OWNER_FIELDS) delete cleaned[field];
     const base = before ?? newRow('notes', { id: patch.id, created_at: Math.min(Number(patch.created_at) || now, now) });
     // Every note is a feature (migration 20261027070000): older app builds and the agent API may still send "note".
     const after = { ...base, ...cleaned, kind: FEATURE_KIND, user_id: userId, updated_at: now };
     if (patch.deleted_at !== undefined) after.deleted_at = patch.deleted_at ? Math.min(Number(patch.deleted_at), now) : null;
+    if (before) {
+      requireNoteAccess(actor, before);
+      requireMove(actor, before.project_id, after.project_id);
+      requireTextKept(actor, before, after);
+      if (!before.archived && after.archived) requirePermission(actor, 'delete', before.project_id, 'archive notes');
+    } else requirePermission(actor, 'create', after.project_id);
     if (patch.prs_checked_at !== undefined) after.prs_checked_at = patch.prs_checked_at;
     // Two priority columns while old builds are around (migration 20261027040000): a patch without priority_level
     // comes from an old build, or a row cached before the upgrade, so a changed old-scale value is converted up.

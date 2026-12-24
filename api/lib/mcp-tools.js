@@ -56,6 +56,7 @@ const FORMAT = { type: 'string', enum: ['json', 'md'], description: 'md for one 
  * @typedef {object} Tool
  * @property {string} name
  * @property {string} description
+ * @property {import('./permissions.js').Permission} [needs] what a key must be allowed to see the tool (the handler checks again); none for reads
  * @property {'GET' | 'POST' | 'PATCH' | 'PUT'} method
  * @property {any} module the /api/v1 handler module
  * @property {string} path with :params filled from the arguments
@@ -88,28 +89,28 @@ export const TOOLS = [
     method: 'GET', module: v1Tapes, path: '/api/v1/tapes',
     properties: { q: STRING, rating: TAPE_RATING, transcribed: { type: 'string', enum: ['1'], description: 'Only tapes with a transcript' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } },
     query: ['q', 'rating', 'transcribed', 'limit', 'offset'] },
-  { name: 'update_tape', description: 'Give a tape your verdict after reading its transcript: rate it (gold for bars worth keeping), retitle it after its best line, or add notes (body_append) on what is good and where.',
+  { name: 'update_tape', needs: 'update', description: 'Give a tape your verdict after reading its transcript: rate it (gold for bars worth keeping), retitle it after its best line, or add notes (body_append) on what is good and where.',
     method: 'PATCH', module: v1Tape, path: '/api/v1/tapes/:id', properties: { id: { type: 'string', description: 'Tape id, from list_tapes' }, rating: TAPE_RATING, title: STRING, body: STRING, body_append: STRING }, required: ['id'] },
-  { name: 'claim_next', description: 'Claim the next requested feature (atomic: two agents never get the same one). Empty when the queue is.', method: 'POST', module: v1FeaturesNext, path: '/api/v1/features/next', properties: { project: PROJECT } },
-  { name: 'claim_note', description: 'Claim one specific requested feature. Fails if it is taken.', method: 'POST', module: v1NoteClaim, path: '/api/v1/notes/:id/claim', properties: { id: ID }, required: ['id'] },
-  { name: 'update_note', description: 'Report progress, ask the owner (ask), or move work along. body_append adds to the body; title, body and labels replace what is there.',
+  { name: 'claim_next', needs: 'update', description: 'Claim the next requested feature (atomic: two agents never get the same one). Empty when the queue is.', method: 'POST', module: v1FeaturesNext, path: '/api/v1/features/next', properties: { project: PROJECT } },
+  { name: 'claim_note', needs: 'update', description: 'Claim one specific requested feature. Fails if it is taken.', method: 'POST', module: v1NoteClaim, path: '/api/v1/notes/:id/claim', properties: { id: ID }, required: ['id'] },
+  { name: 'update_note', needs: 'update', description: 'Report progress, ask the owner (ask), or move work along. body_append adds to the body; title, body and labels replace what is there.',
     method: 'PATCH', module: v1Note, path: '/api/v1/notes/:id',
     properties: { id: ID, state: { type: 'string', enum: FEATURE_STATES }, column: { type: 'string', description: 'Board column id or name' }, status: { type: 'string', description: 'What is happening right now' }, ask: { type: 'string', description: 'A question for the owner, shown in their Needs you view. Options as "1. ..." lines. Their answer is appended to the body and ask clears.' }, pr_url: { type: 'string', description: 'https://github.com/owner/repo/pull/123' }, body_append: STRING, title: STRING, body: STRING, priority: PRIORITY, difficulty: DIFFICULTY, labels: LABELS, project: PROJECT },
     required: ['id'] },
-  { name: 'post_analysis', description: 'Triage a note: difficulty, batch, and your notes (scope, files, plan, blockers, work done). analysis_append adds a paragraph.',
+  { name: 'post_analysis', needs: 'update', description: 'Triage a note: difficulty, batch, and your notes (scope, files, plan, blockers, work done). analysis_append adds a paragraph.',
     method: 'POST', module: v1NoteAnalysis, path: '/api/v1/notes/:id/analysis', properties: { id: ID, difficulty: DIFFICULTY, batch: STRING, analysis: STRING, analysis_append: STRING }, required: ['id'] },
-  { name: 'create_feature', description: 'File a new feature request.', method: 'POST', module: v1Features, path: '/api/v1/features',
+  { name: 'create_feature', needs: 'create', description: 'File a new feature request.', method: 'POST', module: v1Features, path: '/api/v1/features',
     properties: { project: PROJECT, title: STRING, body: STRING, priority: PRIORITY, labels: LABELS }, required: ['title'] },
-  { name: 'create_note', description: 'Capture a note, e.g. research to act on later.', method: 'POST', module: v1Notes, path: '/api/v1/notes', properties: { title: STRING, body: STRING, project: PROJECT, labels: LABELS } },
+  { name: 'create_note', needs: 'create', description: 'Capture a note, e.g. research to act on later.', method: 'POST', module: v1Notes, path: '/api/v1/notes', properties: { title: STRING, body: STRING, project: PROJECT, labels: LABELS } },
   { name: 'list_diagrams', description: "Design diagrams (the Design page, and each project's Designs tab): id, name, description, project, node and edge counts. Pass project to see one project's designs.", method: 'GET', module: v1Diagrams, path: '/api/v1/diagrams', properties: { project: PROJECT }, query: ['project'] },
   { name: 'get_diagram', description: 'One design diagram: its nodes, edges and Mermaid source. Read it before changing a system it documents.', method: 'GET', module: v1Diagram, path: '/api/v1/diagrams/:id', properties: { id: DIAGRAM_ID }, required: ['id'] },
-  { name: 'create_diagram', description: 'Draw a design diagram for the owner: clients, services, databases, queues and the zones they run in, joined by labeled arrows (one arrow per direction between two boxes; combine labels like "reads / writes"). It appears on their Design page; give it a project and it also shows in that project’s Designs tab.',
+  { name: 'create_diagram', needs: 'create', description: 'Draw a design diagram for the owner: clients, services, databases, queues and the zones they run in, joined by labeled arrows (one arrow per direction between two boxes; combine labels like "reads / writes"). It appears on their Design page; give it a project and it also shows in that project’s Designs tab.',
     method: 'POST', module: v1Diagrams, path: '/api/v1/diagrams', properties: { name: STRING, project: PROJECT, description: { type: 'string', description: 'What the diagram shows, Markdown' }, nodes: NODES, edges: EDGES }, required: ['name'] },
-  { name: 'update_diagram', description: 'Change a design diagram: rename it, redraw it, or move it. add_nodes adds boxes or updates them by id (unmentioned fields and positions stay); remove_nodes takes ids or titles; nodes and edges replace everything. project links it to a project (id or name); an empty string takes it out of its project.',
+  { name: 'update_diagram', needs: 'update', description: 'Change a design diagram: rename it, redraw it, or move it. add_nodes adds boxes or updates them by id (unmentioned fields and positions stay); remove_nodes takes ids or titles; nodes and edges replace everything. project links it to a project (id or name); an empty string takes it out of its project.',
     method: 'PATCH', module: v1Diagram, path: '/api/v1/diagrams/:id',
     properties: { id: DIAGRAM_ID, name: STRING, description: STRING, project: PROJECT, add_nodes: NODES, remove_nodes: { type: 'array', items: STRING }, add_edges: EDGES, remove_edges: { type: 'array', items: STRING, description: 'Edge ids' }, nodes: NODES, edges: EDGES },
     required: ['id'] },
-  { name: 'delete_diagram', description: 'Delete a design diagram on every device. Only when the owner asked for it, or for one you created by mistake.', method: 'DELETE', module: v1Diagram, path: '/api/v1/diagrams/:id', properties: { id: DIAGRAM_ID }, required: ['id'] },
-  { name: 'create_project', description: 'Create a project. If the name is taken, the existing project comes back: use that one.', method: 'POST', module: v1Projects, path: '/api/v1/projects',
+  { name: 'delete_diagram', needs: 'delete', description: 'Delete a design diagram on every device. Only when the owner asked for it, or for one you created by mistake.', method: 'DELETE', module: v1Diagram, path: '/api/v1/diagrams/:id', properties: { id: DIAGRAM_ID }, required: ['id'] },
+  { name: 'create_project', needs: 'create', description: 'Create a project. If the name is taken, the existing project comes back: use that one.', method: 'POST', module: v1Projects, path: '/api/v1/projects',
     properties: { name: STRING, description: { type: 'string', description: 'Mission statement, Markdown' }, color: { type: 'string', enum: COLORS }, repo: { type: 'string', description: 'owner/name' } }, required: ['name'] },
 ];

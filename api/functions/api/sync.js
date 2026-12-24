@@ -11,7 +11,7 @@ import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
 import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
-import { DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { ACCESS_EDITED, ACCESS_FIELDS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
 import { ERASED_DIAGRAM } from '../../lib/diagrams.js';
 import { eraseTapeAudio } from '../../lib/tapes.js';
@@ -96,6 +96,8 @@ export async function onRequestPost(context) {
       return false;
     });
     if (!incoming.length) continue;
+    // A device's older copy of a row must never undo what the owner took away from agents (ACCESS_FIELDS).
+    for (const row of incoming) if (!row[ACCESS_EDITED]) for (const field of ACCESS_FIELDS[table] ?? []) delete row[field];
     const existing = await loadByIds(env, table, auth.user.id, incoming.map((/** @type {any} */ row) => row.id));
 
     if (table === 'notes') {

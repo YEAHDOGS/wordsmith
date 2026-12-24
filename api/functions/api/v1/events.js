@@ -5,5 +5,5 @@ import { json } from '../../../lib/http.js';
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any> }} context */
 export async function onRequestGet({ request, env, data }) {
-  return json(await eventsFeed(env, data.auth.user.id, new URL(request.url).searchParams));
+  return json(await eventsFeed(env, data.auth.user.id, data.actor, new URL(request.url).searchParams));
 }

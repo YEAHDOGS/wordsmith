@@ -1,6 +1,6 @@
 <script>
-  // Settings for a board page. A project gets its name, color, linked GitHub repo, mission statement (Markdown), agent prompt
-  // and delete, plus its board columns; the Features page (no project) gets just its columns. Opened from the gear next to the page title
+  // Settings for a board page. A project gets its name, color, linked GitHub repo, mission statement (Markdown), agent prompt,
+  // agent access per API key and delete, plus its board columns; the Features page (no project) gets just its columns. Opened from the gear next to the page title
   // (#/project-settings/<id>, #/features-settings). One stacked column on phones, a 1px grid of cards from lg up,
   // matching the main Settings page.
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
@@ -9,6 +9,7 @@
   import Trash from '@lucide/svelte/icons/trash';
   import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
+  import ProjectAccess from './ProjectAccess.svelte';
   import BoardColumns from './BoardColumns.svelte';
   import ColorPicker from './ColorPicker.svelte';
   import RepoPicker from './RepoPicker.svelte';
@@ -195,7 +196,11 @@
       </section>
     {/if}
 
-    <section class="{CARD} lg:col-span-2" use:reveal={project ? 3 : 0}>
+    {#if project}
+      <section class="{CARD} lg:col-span-2" use:reveal={3}><ProjectAccess {project} /></section>
+    {/if}
+
+    <section class="{CARD} lg:col-span-2" use:reveal={project ? 4 : 0}>
       <h2 class={HEADING}>{TEXT.columns}</h2>
       <p class={HINT}>{TEXT.columnsHint}{project ? '' : ` ${TEXT.featuresColumnsHint}`}</p>
       <BoardColumns scope={project ? project.id : FEATURES_SCOPE} />

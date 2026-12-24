@@ -47,6 +47,7 @@ export function onRequestGet({ data }) {
       'Small fixes share one batch per day (small-fixes-YYYY-MM-DD) and ship in one pull request. Larger work stays requested, analyzed but unclaimed, for the owner to discuss.',
       'GET /api/v1/batches shows what earlier agents grouped and shipped.',
     ],
+    permissions: 'you.key says what your key may do: create, update, delete (reading is always allowed). delete covers designs, attached files, archiving, blanking out text and removing design boxes. you.key.projects lists what is taken away in single projects, by project id; a project you cannot read is left out everywhere. Taking a note or design out of a project counts as delete there. The owner can also make a note read-only for your key (agent_access on the note). A refusal is a 403; only the owner can change it, so report it and move on.',
     workflow: [
       'Start with GET /api/v1/context (standing context), then GET /api/v1/projects/:project/context?format=md for the project you work on.',
       'Send an X-Agent-Session header (letters, digits, . _ -, up to 32) naming your session, so sessions sharing a token show apart on claims and timelines.',

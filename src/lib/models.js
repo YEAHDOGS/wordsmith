@@ -28,6 +28,23 @@ export const SUBSCRIBE_URL = 'https://buymeacoffee.com/dogsdogsdogs/membership';
 // DOGS's page, where a supporter picks the amount.
 export const COFFEE_URL = 'https://buymeacoffee.com/dogsdogsdogs';
 export const COFFEE_PRICE_USD = 6.96;
+// Agent API keys (api_tokens): what each may do besides read, one can_<permission> column apiece, checked by
+// api/lib/permissions.js. A new key starts with NEW_KEY_PERMISSIONS: deleting is opt-in.
+export const KEY_PERMISSIONS = /** @type {const} */ (['create', 'update', 'delete']);
+export const NEW_KEY_PERMISSIONS = { can_create: true, can_update: true, can_delete: false };
+export const MAX_KEYS = 25;
+// What a project can take away from a key inside it (projects.agent_rules, src/lib/agent-access.js). ALL_KEYS is the
+// rule for every key without its own.
+export const PROJECT_PERMISSIONS = ['read', ...KEY_PERMISSIONS];
+export const ALL_KEYS = '*';
+// Which keys may change a note (notes.agent_access): any key with update access, only those in notes.agent_keys, or
+// none. A project or a note can only narrow what a key may do, never widen it.
+export const AGENT_ACCESS = ['any', 'chosen', 'none'];
+// The columns that limit agents. A device pushes whole rows, so a stale one could undo a limit set elsewhere: sync only
+// takes these from a row marked ACCESS_EDITED, which the store sets when the edit was to one of them.
+/** @type {Record<string, string[]>} */
+export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys'] };
+export const ACCESS_EDITED = 'access_edited';
 const MB = 1024 * 1024;
 // What each plan unlocks, lowest first. `level` is the Buy Me a Coffee membership_level_id, and `monthly` and `yearly`
 // its prices in USD, which place a level added later (one with no id here) at the highest plan it pays for.
@@ -271,7 +288,7 @@ export const MAX_NODE_SIZE = 2_000;
 export const NODE_SIZE = { w: 180, h: 80 };
 export const ZONE_SIZE = { w: 480, h: 320 };
 
-/** @typedef {{ type: 'text', max: number } | { type: 'enum', values: string[] } | { type: 'bool' } | { type: 'int', min: number, max: number } | { type: 'real', nullable?: boolean } | { type: 'id', nullable?: boolean } | { type: 'ids', max: number } | { type: 'prs', max: number } | { type: 'columns', max: number } | { type: 'nodes', max: number } | { type: 'edges', max: number }} FieldRule */
+/** @typedef {{ type: 'text', max: number } | { type: 'enum', values: string[] } | { type: 'bool' } | { type: 'int', min: number, max: number } | { type: 'real', nullable?: boolean } | { type: 'id', nullable?: boolean } | { type: 'ids', max: number } | { type: 'prs', max: number } | { type: 'columns', max: number } | { type: 'nodes', max: number } | { type: 'edges', max: number } | { type: 'rules', max: number }} FieldRule */
 
 /** Writable fields per synced table, with defaults for new rows. @type {Record<string, Record<string, FieldRule & { default: any }>>} */
 export const MODELS = {
@@ -281,6 +298,8 @@ export const MODELS = {
     description: { type: 'text', max: MAX_MISSION, default: '' },
     color: { type: 'enum', values: COLORS, default: 'default' },
     repo: { type: 'text', max: MAX_REPO, default: '' },
+    // What agent API keys may not do in this project: [{ key, deny }]. Set in project settings.
+    agent_rules: { type: 'rules', max: MAX_KEYS + 1, default: [] },
   },
   labels: {
     name: { type: 'text', max: MAX_NAME, default: '' },
@@ -300,6 +319,9 @@ export const MODELS = {
     archived: { type: 'bool', default: false },
     // Readable by anyone at /n/<id>. Only the signed-in app may change it (see saveNotes in api/lib/notes.js).
     public: { type: 'bool', default: false },
+    // Which agent keys may change it, and the chosen ones (api_tokens.id). Only the signed-in app may set these, like public.
+    agent_access: { type: 'enum', values: AGENT_ACCESS, default: 'any' },
+    agent_keys: { type: 'ids', max: MAX_KEYS, default: [] },
     state: { type: 'enum', values: FEATURE_STATES, default: 'requested' },
     status: { type: 'text', max: MAX_STATUS, default: '' },
     priority_level: { type: 'int', min: 0, max: MAX_PRIORITY, default: 0 },
@@ -365,7 +387,7 @@ export const SERVER_FIELDS = { projects: ['name_key', 'purged_at'], labels: ['pu
   tapes: ['source_name', 'source_hash', 'source_size', 'recorded_at', 'duration_ms', 'audio_type', 'audio_size'] };
 
 // Columns stored as JSON text in D1 and as real arrays everywhere else.
-export const JSON_FIELDS = ['label_ids', 'pull_requests', 'columns', 'folded_columns', 'nodes', 'edges'];
+export const JSON_FIELDS = ['label_ids', 'agent_keys', 'agent_rules', 'pull_requests', 'columns', 'folded_columns', 'nodes', 'edges'];
 // Every table the app keeps on the device and syncs (api/functions/api/sync.js, src/lib/store.svelte.js).
 export const SYNCED_TABLES = /** @type {const} */ (['projects', 'labels', 'notes', 'boards', 'note_groups', 'diagrams', 'tapes']);
 export const BOOL_FIELDS = ['pinned', 'archived', 'public', 'collapsed'];
@@ -470,6 +492,14 @@ function cleanEdges(name, value) {
   return edges;
 }
 
+/** Agent rules: one per key (or ALL_KEYS), each a list of known permissions to take away. @param {string} name @param {any[]} value */
+function cleanRules(name, value) {
+  const rules = value.map((rule) => ({ key: rule?.key, deny: Array.isArray(rule?.deny) ? PROJECT_PERMISSIONS.filter((permission) => rule.deny.includes(permission)) : null }));
+  if (rules.some((rule) => (rule.key !== ALL_KEYS && !isId(rule.key)) || !rule.deny)) throw new Error(`${name} need a key and a deny list each`);
+  if (new Set(rules.map((rule) => rule.key)).size !== rules.length) throw new Error(`${name} need one rule per key`);
+  return rules;
+}
+
 /**
  * Checks one field against its rule and returns the cleaned value, or throws with a readable message.
  * @param {string} name
@@ -506,6 +536,7 @@ function cleanField(name, rule, value) {
   if (rule.type === 'columns') return cleanColumns(name, value);
   if (rule.type === 'nodes') return cleanNodes(name, value);
   if (rule.type === 'edges') return cleanEdges(name, value);
+  if (rule.type === 'rules') return cleanRules(name, value);
   if (rule.type === 'ids') {
     if (!value.every(isId)) throw new Error(`${name} must contain ids`);
     return [...new Set(value)];
