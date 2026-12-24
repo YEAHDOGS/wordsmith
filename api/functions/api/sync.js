@@ -11,7 +11,7 @@ import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
 import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
-import { ACCESS_FIELDS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, PROJECT_MOVED, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { ACCESS_FIELDS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, MOVED_FROM, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
 import { ERASED_DIAGRAM } from '../../lib/diagrams.js';
 import { eraseTapeAudio } from '../../lib/tapes.js';
@@ -100,7 +100,8 @@ export async function onRequestPost(context) {
     for (const row of incoming) {
       // What limits agents is saved by PATCH /api/access only; here it is just the device's copy, maybe an old one.
       for (const field of ACCESS_FIELDS[table] ?? []) delete row[field];
-      if (row[PROJECT_MOVED] === false && existing.has(row.id)) delete row.project_id;
+      const before = existing.get(row.id);
+      if (before && Array.isArray(row[MOVED_FROM]) && !row[MOVED_FROM].includes(before.project_id)) delete row.project_id;
     }
 
     if (table === 'notes') {

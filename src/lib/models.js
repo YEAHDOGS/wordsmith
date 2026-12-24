@@ -47,9 +47,10 @@ export const AGENT_ACCESS = ['any', 'chosen', 'none'];
 export const ACCESS_FIELDS = { projects: ['agent_rules'], notes: ['agent_access', 'agent_keys'] };
 // The answer when a limit changed since the device last saw it.
 export const ACCESS_CHANGED = 'access_changed';
-// A note's project decides which keys reach it (the project's rules), so a pushed note says whether this device moved it.
-// If not, its project is only this device's copy and the server keeps its own. Builds from before this don't say.
-export const PROJECT_MOVED = 'project_moved';
+// A note's project decides which keys reach it (the project's rules), so a pushed note lists the projects this device
+// moved it from (null: none). The server takes the move only from one of those; with an empty list the project is just
+// this device's copy and the server keeps its own. Builds from before this send no list.
+export const MOVED_FROM = 'moved_from';
 const MB = 1024 * 1024;
 // What each plan unlocks, lowest first. `level` is the Buy Me a Coffee membership_level_id, and `monthly` and `yearly`
 // its prices in USD, which place a level added later (one with no id here) at the highest plan it pays for.

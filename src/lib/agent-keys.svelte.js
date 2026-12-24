@@ -78,7 +78,7 @@ class AgentKeys {
 
   /** Makes a key and returns its secret, which is never shown again ('' when refused). @param {Record<string, any>} values name and can_* */
   async create(values) {
-    const made = await this.#change(() => api('/api/tokens', { method: 'POST', body: values }), ({ token }) => (this.list = [token, ...this.list]));
+    const made = await this.#change(() => api('/api/tokens', { method: 'POST', body: values }), ({ token }) => (this.list = [token, ...this.list.filter((key) => key.id !== token.id)]));
     return made ? String(made.secret) : '';
   }
 
