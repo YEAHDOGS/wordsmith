@@ -1,11 +1,13 @@
 // Converts synced rows between D1 (JSON text, 0/1 integers) and the API shape (arrays, booleans), and builds upserts.
-import { BOOL_FIELDS, JSON_FIELDS, MODELS, SERVER_FIELDS, SYNCED_TABLES } from '../../src/lib/models.js';
+import { ACCESS_FIELDS, BOOL_FIELDS, JSON_FIELDS, MODELS, SERVER_FIELDS, SYNCED_TABLES } from '../../src/lib/models.js';
 
 // D1 caps bound parameters per query at 100.
 export const MAX_BIND_PARAMS = 100;
 export { SYNCED_TABLES };
 // Never changed by an upsert.
 const FIXED_COLUMNS = ['id', 'user_id', 'created_at'];
+// Which project a row is in: its rules decide which agent keys reach the row.
+const PROJECT_COLUMN = 'project_id';
 
 /** Every column a synced table stores, in a fixed order. @param {keyof typeof MODELS} table */
 export const columnsOf = (table) => ['id', 'user_id', ...Object.keys(MODELS[table]), ...SERVER_FIELDS[table], 'created_at', 'updated_at', 'deleted_at'];
@@ -46,7 +48,9 @@ export function dbValue(column, value) {
  * INSERT ... ON CONFLICT DO UPDATE for a row. The WHERE keeps one user from overwriting another user's id.
  * Given the stored version, the update only sets the columns that changed: D1 bills every index entry a write touches
  * as a written row, and SQLite rewrites the index of every column in the SET list, so a full-row SET cost about four
- * rows per note save. Returns null when nothing but updated_at would change, so the caller can skip the write.
+ * rows per note save. Two writes to a row can cross, so what limits agent keys is guarded in the statement itself: it
+ * never updates ACCESS_FIELDS (PATCH /api/access does), and changes the project only if it's still the one in `before`.
+ * Returns null when nothing but updated_at would change, so the caller can skip the write.
  * @param {Record<string, any>} env
  * @param {keyof typeof MODELS} table
  * @param {Record<string, any>} row API-shaped row including id, user_id and timestamps
@@ -55,14 +59,16 @@ export function dbValue(column, value) {
 export function upsertStatement(env, table, row, before = null) {
   const columns = columnsOf(table);
   const values = columns.map((column) => dbValue(column, row[column]));
-  const updatable = columns.filter((column) => !FIXED_COLUMNS.includes(column));
+  const updatable = columns.filter((column) => !FIXED_COLUMNS.includes(column) && !ACCESS_FIELDS[table]?.includes(column) && (before || column !== PROJECT_COLUMN));
   const changed = before ? updatable.filter((column) => column !== 'updated_at' && dbValue(column, before[column]) !== dbValue(column, row[column])) : updatable;
   if (before && !changed.length) return null;
-  const updates = [...new Set([...changed, 'updated_at'])].map((column) => `${column} = excluded.${column}`);
+  const updates = [...new Set([...changed, 'updated_at'])].map((column) => (column === PROJECT_COLUMN
+    ? `${column} = CASE WHEN ${table}.${column} IS ? THEN excluded.${column} ELSE ${table}.${column} END` : `${column} = excluded.${column}`));
+  const guards = changed.includes(PROJECT_COLUMN) ? [before?.[PROJECT_COLUMN] ?? null] : [];
   return env.DB.prepare(
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
      ON CONFLICT(id) DO UPDATE SET ${updates.join(', ')} WHERE ${table}.user_id = excluded.user_id`,
-  ).bind(...values);
+  ).bind(...values, ...guards);
 }
 
 /**

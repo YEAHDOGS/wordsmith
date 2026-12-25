@@ -31,8 +31,10 @@ const INSTRUCTIONS = [
   'Loop: claim_next (or claim_note), update_note with status as you go, update_note pr_url once the PR is open. A merged PR completes the feature by itself.',
   'A project can carry design diagrams of its system (list_diagrams with project, get_diagram): read them before changing what they document, and keep them true with create_diagram and update_diagram when your work changes the system.',
   'Triage with post_analysis. Prefer body_append and analysis_append over replacing text the owner wrote; every change is on the timeline under your token name.',
+  'The owner sets what your key may do and can make a note read-only for it. A refusal saying so is final: report it, never work around it.',
 ].join(' ');
-const TOOL_LIST = TOOLS.map((tool) => ({
+/** The tools a key is offered: those its permissions allow. @param {import('../../lib/permissions.js').AgentKey | undefined} key */
+const toolList = (key) => TOOLS.filter((tool) => !key || !tool.needs || key[tool.needs]).map((tool) => ({
   name: tool.name,
   description: tool.description,
   inputSchema: { type: 'object', properties: tool.properties ?? {}, required: tool.required ?? [], additionalProperties: false },
@@ -96,7 +98,7 @@ async function handle(context, message) {
     });
   }
   if (method === 'ping') return reply(id, {});
-  if (method === 'tools/list') return reply(id, { tools: TOOL_LIST });
+  if (method === 'tools/list') return reply(id, { tools: toolList(context.data.auth.key) });
   if (method === TOOL_CALL) {
     const tool = TOOLS_BY_NAME.get(params.name);
     if (!tool) return failure(id, INVALID_PARAMS, `Unknown tool: ${params.name}`);

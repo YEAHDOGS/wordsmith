@@ -11,7 +11,8 @@ import { HttpError, json, readJson } from '../../lib/http.js';
 import { actorFor, saveNotes } from '../../lib/notes.js';
 import { SYNCED_TABLES, loadByIds, safeJson, toApi, upsertStatement } from '../../lib/rows.js';
 import { schedulePurge, settleTrash } from '../../lib/trash.js';
-import { DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { ACCESS_FIELDS, ALL_KEYS, DIAGRAM_LIMIT, MAX_DIAGRAMS, MAX_PROJECTS, MAX_SYNC_BATCH, MOVED_FROM, NAME_TAKEN, PROJECT_LIMIT, cleanRow, isId, newRow, projectKey } from '../../../src/lib/models.js';
+import { isStricter } from '../../../src/lib/agent-access.js';
 import { mergeDiagram } from '../../../src/lib/diagram.js';
 import { ERASED_DIAGRAM } from '../../lib/diagrams.js';
 import { eraseTapeAudio } from '../../lib/tapes.js';
@@ -97,6 +98,16 @@ export async function onRequestPost(context) {
     });
     if (!incoming.length) continue;
     const existing = await loadByIds(env, table, auth.user.id, incoming.map((/** @type {any} */ row) => row.id));
+    const contested = [];
+    for (const row of incoming) {
+      // What limits agents is saved by PATCH /api/access only; here it is just the device's copy, maybe an old one.
+      for (const field of ACCESS_FIELDS[table] ?? []) delete row[field];
+      const before = existing.get(row.id);
+      if (!before || !Array.isArray(row[MOVED_FROM]) || row[MOVED_FROM].includes(before.project_id)) continue;
+      if (row[MOVED_FROM].length && row.project_id !== before.project_id) contested.push(row);
+      else row.project_id = before.project_id;
+    }
+    if (contested.length) await settleMoves(env, auth.user.id, contested, existing);
 
     if (table === 'notes') {
       const changes = [];
@@ -145,6 +156,8 @@ export async function onRequestPost(context) {
       }
       try {
         const row = table === 'diagrams' ? reconcileDiagram(before, pushed) : pushed;
+        // Whether the move goes through was decided above; the merge would undo one back to where the device started.
+        if (row && Array.isArray(pushed[MOVED_FROM])) row.project_id = pushed.project_id;
         // A diagram deleted elsewhere since this device last saw it stays deleted: the device gets the stored row back.
         if (!row) {
           saved[table].push(before);
@@ -182,6 +195,24 @@ export async function onRequestPost(context) {
     }
   }
   return json({ saved, rejected, server_time: now });
+}
+
+/**
+ * Two devices moved the same rows to different projects. The first move stands, unless the later one is into a project
+ * closed to more: what its device wrote for that project must not land where keys can read it. Rules left by revoked
+ * keys say nothing about who can. Mutates `rows`.
+ * @param {Record<string, any>} env @param {string} userId @param {Record<string, any>[]} rows @param {Map<string, Record<string, any>>} existing stored rows by id
+ */
+async function settleMoves(env, userId, rows, existing) {
+  const ids = rows.flatMap((row) => [row.project_id, existing.get(row.id)?.project_id]).filter(isId);
+  const projects = await loadByIds(env, 'projects', userId, [...new Set(ids)]);
+  const { results } = await env.DB.prepare('SELECT id FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL').bind(userId).all();
+  const working = new Set([ALL_KEYS, ...results.map((/** @type {any} */ token) => token.id)]);
+  const rulesOf = (/** @type {string} */ id) => (projects.get(id)?.agent_rules ?? []).filter((/** @type {any} */ rule) => working.has(rule.key));
+  for (const row of rows) {
+    const stored = existing.get(row.id)?.project_id ?? null;
+    if (!isStricter(rulesOf(row.project_id), rulesOf(stored))) row.project_id = stored;
+  }
 }
 
 /**

@@ -6,6 +6,8 @@
 import { requireAuth } from '../../../lib/auth.js';
 import { bucket, release, reserve } from '../../../lib/attachments.js';
 import { HttpError, json } from '../../../lib/http.js';
+import { actorFor } from '../../../lib/notes.js';
+import { requirePermission } from '../../../lib/permissions.js';
 import { rateLimit } from '../../../lib/rate-limit.js';
 import { toApi } from '../../../lib/rows.js';
 import { readTapeHeader, tapeKey } from '../../../lib/tapes.js';
@@ -21,6 +23,7 @@ const CREATED = 201;
 export async function onRequestPost(context) {
   const { request, env } = context;
   const auth = await requireAuth(context, { allowToken: true });
+  requirePermission(actorFor(auth), 'create');
   const userId = auth.user.id;
   const files = bucket(env);
   const meta = readTapeHeader(request);

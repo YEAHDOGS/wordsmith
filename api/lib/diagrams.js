@@ -4,6 +4,7 @@ import { MAX_DIAGRAMS, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, cleanRow, isId, new
 import { layout, liveEdges, toMermaid } from '../../src/lib/diagram.js';
 import { resolveProject } from './agent.js';
 import { HttpError } from './http.js';
+import { canRead, deniedProjects, outsideSql, requireDrawingKept, requireMove, requirePermission, requireTextKept } from './permissions.js';
 import { toApi, upsertStatement } from './rows.js';
 
 const BAD_REQUEST = 400;
@@ -107,39 +108,39 @@ async function projectNames(env, userId) {
 
 /**
  * Diagrams, newest change first, without their boxes: { id, name, description, project, nodes (count), edges (count) }.
- * @param {Record<string, any>} env @param {string} userId @param {URLSearchParams} query project= narrows to one project
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {URLSearchParams} query project= narrows to one project
  */
-export async function listDiagrams(env, userId, query) {
-  const project = await resolveProject(env, userId, query.get('project'));
+export async function listDiagrams(env, userId, actor, query) {
+  const project = await resolveProject(env, userId, actor, query.get('project'));
   // Counted in SQL: reading every diagram's boxes just to count them would cost CPU on each list call.
   const { results } = await env.DB.prepare(
     `SELECT id, project_id, name, description, created_at, updated_at, json_array_length(nodes) AS node_count, json_array_length(edges) AS edge_count
-     FROM diagrams WHERE user_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR project_id = ?2) ORDER BY updated_at DESC LIMIT ?3`,
-  ).bind(userId, project?.id ?? null, MAX_DIAGRAMS).all();
+     FROM diagrams WHERE user_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR project_id = ?2)${outsideSql('project_id', '?4')} ORDER BY updated_at DESC LIMIT ?3`,
+  ).bind(userId, project?.id ?? null, MAX_DIAGRAMS, deniedProjects(actor, 'read')).all();
   const projects = await projectNames(env, userId);
   return results.map((/** @type {any} */ { node_count: nodes, edge_count: edges, ...row }) => ({ ...present(row, projects), nodes, edges }));
 }
 
-/** One live diagram row, API-shaped, or a 404. @param {Record<string, any>} env @param {string} userId @param {string} id */
-async function load(env, userId, id) {
+/** One live diagram row, API-shaped, or a 404. @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id */
+async function load(env, userId, actor, id) {
   const row = isId(id) ? await env.DB.prepare('SELECT * FROM diagrams WHERE user_id = ? AND id = ? AND deleted_at IS NULL').bind(userId, id).first() : null;
-  if (!row) throw new HttpError(NOT_FOUND, 'Diagram not found');
+  if (!row || !canRead(actor, row.project_id)) throw new HttpError(NOT_FOUND, 'Diagram not found');
   return toApi(row);
 }
 
-/** One diagram with its boxes and arrows, and the same thing as Mermaid source. @param {Record<string, any>} env @param {string} userId @param {string} id */
-export async function getDiagram(env, userId, id) {
-  const diagram = await load(env, userId, id);
+/** One diagram with its boxes and arrows, and the same thing as Mermaid source. @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id */
+export async function getDiagram(env, userId, actor, id) {
+  const diagram = await load(env, userId, actor, id);
   const projects = await projectNames(env, userId);
   return { ...present(diagram, projects), mermaid: toMermaid(/** @type {any} */ (diagram)) };
 }
 
 /**
  * Checks and saves a diagram: boxes without a position are laid out, arrows to missing boxes are dropped.
- * @param {Record<string, any>} env @param {string} userId @param {Record<string, any>} next the whole row
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {Record<string, any>} next the whole row
  * @param {Record<string, any> | null} before the stored row, or null for a new diagram
  */
-async function save(env, userId, next, before) {
+async function save(env, userId, actor, next, before) {
   if (next.nodes.length > MAX_DIAGRAM_NODES) throw new HttpError(BAD_REQUEST, `A diagram holds at most ${MAX_DIAGRAM_NODES} nodes`);
   if (next.edges.length > MAX_DIAGRAM_EDGES) throw new HttpError(BAD_REQUEST, `A diagram holds at most ${MAX_DIAGRAM_EDGES} edges`);
   let fields;
@@ -150,6 +151,11 @@ async function save(env, userId, next, before) {
     throw new HttpError(BAD_REQUEST, /** @type {Error} */ (error).message);
   }
   fields.edges = liveEdges(fields.nodes, fields.edges);
+  // Checked on what would really be stored, after cleaning.
+  if (before) {
+    requireTextKept(actor, before, fields);
+    requireDrawingKept(actor, { ...before, edges: liveEdges(before.nodes, before.edges) }, fields);
+  }
   const row = { ...next, ...fields, user_id: userId, updated_at: Date.now() };
   const upsert = upsertStatement(env, 'diagrams', row, before);
   if (upsert) await upsert.run();
@@ -161,34 +167,38 @@ async function save(env, userId, next, before) {
 
 /**
  * Creates a diagram: { name, project?, description?, nodes?, edges? }. Boxes need only a title; positions are optional.
- * @param {Record<string, any>} env @param {string} userId @param {unknown} input
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {unknown} input
  */
-export async function createDiagram(env, userId, input) {
+export async function createDiagram(env, userId, actor, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(BAD_REQUEST, 'Send a JSON object: { name, project?, description?, nodes?, edges? }');
   const body = /** @type {Record<string, any>} */ (input);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name) throw new HttpError(BAD_REQUEST, 'name is required');
+  requirePermission(actor, 'create');
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM diagrams WHERE user_id = ? AND deleted_at IS NULL').bind(userId).first();
   if (Number(count?.n) >= MAX_DIAGRAMS) throw new HttpError(BAD_REQUEST, `You can have at most ${MAX_DIAGRAMS} diagrams; delete one first`);
-  const project = await resolveProject(env, userId, body.project);
+  const project = await resolveProject(env, userId, actor, body.project);
+  requirePermission(actor, 'create', project?.id);
   const nodes = mergeNodes([], listOf(body, 'nodes') ?? []);
   const edges = mergeEdges(nodes, [], listOf(body, 'edges') ?? []);
-  return save(env, userId, { ...newRow('diagrams'), project_id: project?.id ?? null, name, description: body.description ?? '', nodes, edges }, null);
+  return save(env, userId, actor, { ...newRow('diagrams'), project_id: project?.id ?? null, name, description: body.description ?? '', nodes, edges }, null);
 }
 
 /**
  * Updates a diagram: { name?, description?, project?, nodes? (replaces every box), add_nodes? (adds, or updates by
  * id), remove_nodes? (ids or titles), edges? (replaces every arrow), add_edges?, remove_edges? (ids) }.
- * @param {Record<string, any>} env @param {string} userId @param {string} id @param {unknown} input
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id @param {unknown} input
  */
-export async function updateDiagram(env, userId, id, input) {
+export async function updateDiagram(env, userId, actor, id, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(BAD_REQUEST, 'Send a JSON object');
   const body = /** @type {Record<string, any>} */ (input);
-  const before = await load(env, userId, id);
+  const before = await load(env, userId, actor, id);
+  requirePermission(actor, 'update', before.project_id);
   const next = { ...before };
   if (body.name !== undefined) next.name = typeof body.name === 'string' ? body.name.trim() : body.name;
   if (body.description !== undefined) next.description = body.description;
-  if (body.project !== undefined) next.project_id = (await resolveProject(env, userId, body.project))?.id ?? null;
+  if (body.project !== undefined) next.project_id = (await resolveProject(env, userId, actor, body.project))?.id ?? null;
+  requireMove(actor, before.project_id, next.project_id);
 
   const replaced = listOf(body, 'nodes');
   // A replacement keeps the position of every box whose id it repeats without one.
@@ -202,12 +212,13 @@ export async function updateDiagram(env, userId, id, input) {
   edges = mergeEdges(nodes, edges, listOf(body, 'add_edges') ?? []);
   const cut = (listOf(body, 'remove_edges') ?? []).map(String);
   edges = edges.filter((edge) => !cut.includes(edge.id));
-  return save(env, userId, { ...next, nodes, edges }, before);
+  return save(env, userId, actor, { ...next, nodes, edges }, before);
 }
 
-/** Deletes a diagram on every device and erases its drawing (the row stays as a marker, like any synced row). @param {Record<string, any>} env @param {string} userId @param {string} id */
-export async function deleteDiagram(env, userId, id) {
-  const before = await load(env, userId, id);
+/** Deletes a diagram on every device and erases its drawing (the row stays as a marker, like any synced row). @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id */
+export async function deleteDiagram(env, userId, actor, id) {
+  const before = await load(env, userId, actor, id);
+  requirePermission(actor, 'delete', before.project_id);
   const now = Date.now();
   await env.DB.prepare('UPDATE diagrams SET deleted_at = ?, updated_at = ?, name = ?, description = ?, nodes = ?, edges = ? WHERE user_id = ? AND id = ?')
     .bind(now, now, ERASED_DIAGRAM.name, ERASED_DIAGRAM.description, JSON.stringify(ERASED_DIAGRAM.nodes), JSON.stringify(ERASED_DIAGRAM.edges), userId, before.id).run();

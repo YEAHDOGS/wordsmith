@@ -20,13 +20,14 @@ export function whenTrialEnds(handler) {
   onTrialEnded = handler;
 }
 
-/** API error with the HTTP status, and the server's code when it sent one (src/lib/models.js). */
+/** API error with the HTTP status, the server's code when it sent one (src/lib/models.js), and the whole answer. */
 export class ApiError extends Error {
-  /** @param {number} status @param {string} message @param {string} [code] */
-  constructor(status, message, code) {
+  /** @param {number} status @param {string} message @param {string} [code] @param {any} [data] */
+  constructor(status, message, code, data) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -72,7 +73,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const data = await response.json().catch(() => ({}));
   // Only the trial's own refusal locks the app, never some other payment-required answer passed along.
   if (response.status === PAYMENT_REQUIRED && data.code === TRIAL_ENDED) onTrialEnded();
-  if (!response.ok && response.status !== 202) throw new ApiError(response.status, data.error || `Request failed (${response.status})`, data.code);
+  if (!response.ok && response.status !== 202) throw new ApiError(response.status, data.error || `Request failed (${response.status})`, data.code, data);
   return data;
 }
 

@@ -4,5 +4,5 @@ import { json } from '../../../lib/http.js';
 
 /** @param {{ env: Record<string, any>, data: Record<string, any> }} context */
 export async function onRequestGet({ env, data }) {
-  return json({ batches: await listBatches(env, data.auth.user.id) });
+  return json({ batches: await listBatches(env, data.auth.user.id, data.actor) });
 }

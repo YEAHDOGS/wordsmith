@@ -4,7 +4,8 @@ import { presentAttachment } from './attachments.js';
 import { HttpError } from './http.js';
 import { refreshPullRequests } from './github.js';
 import { saveNotes } from './notes.js';
-import { safeJson, toApi } from './rows.js';
+import { canRead, deniedProjects, noteAccessFilter, outsideSql, requirePermission, withoutAccess } from './permissions.js';
+import { dbValue, safeJson, toApi } from './rows.js';
 import { QUEUE_ORDER_SQL } from '../../src/lib/order.js';
 
 const DEFAULT_LIMIT = 50;
@@ -27,20 +28,21 @@ const CLAIM_ORDER = QUEUE_ORDER_SQL;
  * Finds a project by id or case-insensitive name.
  * @param {Record<string, any>} env
  * @param {string} userId
+ * @param {import('./notes.js').Actor} actor a project this key can't read is not found
  * @param {unknown} ref
  */
-export async function resolveProject(env, userId, ref) {
+export async function resolveProject(env, userId, actor, ref) {
   if (ref === undefined || ref === null || ref === '') return null;
   const key = projectKey(ref);
   // By id, or by name_key (indexed; the usual case).
   const direct = await env.DB.prepare('SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL AND (id = ? OR name_key = ?) LIMIT 1')
     .bind(userId, String(ref), key).first();
   // The key must still match the name: an old Worker mid-deploy can rename a project without updating its key.
-  if (direct && (direct.id === String(ref) || projectKey(direct.name) === key)) return toApi(direct);
+  if (direct && canRead(actor, direct.id) && (direct.id === String(ref) || projectKey(direct.name) === key)) return toApi(direct);
   // Miss: compare live names with projectKey (at most MAX_PROJECTS rows). Catches keys an old Worker left empty and legacy
   // non-ASCII names the migration's SQL backfill folded A-Z only.
   const { results } = await env.DB.prepare('SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL').bind(userId).all();
-  const named = results.find((/** @type {any} */ project) => projectKey(project.name) === key);
+  const named = results.find((/** @type {any} */ project) => projectKey(project.name) === key && canRead(actor, project.id));
   if (!named) throw new HttpError(404, `No project "${ref}"`);
   return toApi(named);
 }
@@ -83,11 +85,11 @@ export async function createProject(env, userId, input) {
     `INSERT INTO projects (${columns.join(', ')}) SELECT ${columns.map(() => '?').join(', ')}
      WHERE NOT EXISTS (SELECT 1 FROM projects WHERE user_id = ? AND deleted_at IS NULL AND name_key = ?)
        AND (SELECT COUNT(*) FROM projects WHERE user_id = ? AND deleted_at IS NULL) < ?`,
-  ).bind(...columns.map((column) => row[column]), userId, key, userId, MAX_PROJECTS).run()
+  ).bind(...columns.map((column) => dbValue(column, row[column])), userId, key, userId, MAX_PROJECTS).run()
     // The unique index (user_id, name_key) caught a write that slipped in between: same answer as a taken name.
     .catch((/** @type {Error} */ error) => { if (/UNIQUE/i.test(error.message)) return { meta: { changes: 0 } }; throw error; });
   if (result.meta.changes) {
-    const { user_id: _owner, ...project } = row;
+    const { user_id: _owner, agent_rules: _rules, ...project } = row;
     return { project };
   }
   // Nothing inserted: either the cap, or a project with this name appeared since the check. Re-read and match by name.
@@ -98,11 +100,15 @@ export async function createProject(env, userId, input) {
   throw new HttpError(CONFLICT, `A project named "${name}" could not be created; try again`);
 }
 
-/** Labels, projects and board columns keyed by id or scope, for readable agent output. @param {Record<string, any>} env @param {string} userId */
-async function lookups(env, userId) {
+/** Labels, projects and board columns keyed by id or scope, for readable agent output. @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor */
+async function lookups(env, userId, actor) {
+  const hidden = deniedProjects(actor, 'read');
   const [projects, labels, boards] = await env.DB.batch([
-    env.DB.prepare('SELECT id, name, repo FROM projects WHERE user_id = ? AND deleted_at IS NULL').bind(userId),
-    env.DB.prepare('SELECT id, name, color, group_id FROM labels WHERE user_id = ? AND deleted_at IS NULL').bind(userId),
+    env.DB.prepare(`SELECT id, name, repo FROM projects WHERE user_id = ? AND deleted_at IS NULL${outsideSql('id')}`).bind(userId, hidden),
+    // A group's label carries its name, so it is hidden along with the group's project.
+    env.DB.prepare(`SELECT id, name, color, group_id FROM labels WHERE user_id = ?1 AND deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM note_groups g WHERE g.id = labels.group_id
+        AND (g.project_id IN (SELECT value FROM json_each(?2)) OR (g.purged_at IS NOT NULL AND ?2 != '[]')))`).bind(userId, hidden),
     env.DB.prepare('SELECT scope, columns FROM boards WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at').bind(userId),
   ]);
   /** @type {Map<string, { id: string, name: string, state: string }[]>} */
@@ -141,32 +147,33 @@ function present(note, maps) {
   };
 }
 
-/** Every board: the Features page and each project, with its columns (the default three if never edited). @param {Record<string, any>} env @param {string} userId */
-export async function listBoards(env, userId) {
-  const maps = await lookups(env, userId);
+/** Every board: the Features page and each project, with its columns (the default three if never edited). @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor */
+export async function listBoards(env, userId, actor) {
+  const maps = await lookups(env, userId, actor);
   const scopes = [{ scope: FEATURES_SCOPE, project: null }, ...[...maps.projects.values()].map((project) => ({ scope: project.id, project: { id: project.id, name: project.name } }))];
   return scopes.map(({ scope, project }) => ({ scope, project, custom: maps.columns.has(scope), columns: maps.columns.get(scope) ?? DEFAULT_COLUMNS }));
 }
 
-/** Every label. @param {Record<string, any>} env @param {string} userId */
-export async function listLabels(env, userId) {
-  return (await lookups(env, userId)).labelRows;
+/** Every label. @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor */
+export async function listLabels(env, userId, actor) {
+  return (await lookups(env, userId, actor)).labelRows;
 }
 
 /**
  * Lists notes or features with filters from the query string.
  * @param {Record<string, any>} env
  * @param {string} userId
+ * @param {import('./notes.js').Actor} actor
  * @param {URLSearchParams} query
  * @param {'note' | 'feature' | null} kind
  */
-export async function listNotes(env, userId, query, kind) {
-  const where = ['user_id = ?', 'deleted_at IS NULL'];
+export async function listNotes(env, userId, actor, query, kind) {
+  const where = ['user_id = ?', `deleted_at IS NULL${outsideSql('project_id')}`];
   /** @type {any[]} */
-  const binds = [userId];
+  const binds = [userId, deniedProjects(actor, 'read')];
   if (kind) where.push('kind = ?'), binds.push(kind);
   if (query.get('archived') !== 'true') where.push('archived = 0');
-  const project = await resolveProject(env, userId, query.get('project'));
+  const project = await resolveProject(env, userId, actor, query.get('project'));
   if (project) where.push('project_id = ?'), binds.push(project.id);
   const states = (query.get('state') || '').split(',').filter((state) => FEATURE_STATES.includes(state));
   if (states.length) where.push(`state IN (${states.map(() => '?').join(', ')})`), binds.push(...states);
@@ -185,27 +192,32 @@ export async function listNotes(env, userId, query, kind) {
 
   const order = kind === 'feature' ? CLAIM_ORDER : 'pinned DESC, updated_at DESC';
   const { results } = await env.DB.prepare(`SELECT * FROM notes WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`).bind(...binds, limit).all();
-  const maps = await lookups(env, userId);
+  const maps = await lookups(env, userId, actor);
   const label = query.get('label');
-  return results.map((row) => present(toApi(row), maps))
+  return results.map((row) => withoutAccess(actor, present(toApi(row), maps)))
     .filter((note) => !label || note.labels.some((/** @type {string} */ name) => name.toLowerCase() === label.toLowerCase()));
 }
 
+/** One note as agents see it. Takes the same as loadNote. @param {Parameters<typeof loadNote>} args */
+export async function getNote(...args) {
+  return withoutAccess(args[2], await loadNote(...args));
+}
+
 /**
- * One note with its attachments, as agents see it.
- * @param {Record<string, any>} env @param {string} userId @param {string} id
+ * One note with its attachments and the owner's access settings, for checks and saves; agents get getNote.
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} id
  * @param {Awaited<ReturnType<typeof lookups>> | null} [maps] reuse a lookup the caller already made
  */
-export async function getNote(env, userId, id, maps = null) {
+export async function loadNote(env, userId, actor, id, maps = null) {
   if (!isId(id)) throw new HttpError(400, 'Bad id');
   const [notes, files] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL').bind(id, userId),
     env.DB.prepare('SELECT * FROM attachments WHERE note_id = ? AND user_id = ? AND deleted_at IS NULL ORDER BY created_at').bind(id, userId),
   ]);
   const row = notes.results[0];
-  if (!row) throw new HttpError(404, 'Note not found');
+  if (!row || !canRead(actor, row.project_id)) throw new HttpError(404, 'Note not found');
   // Agents download these with the same bearer token, e.g. to look at a screenshot of the bug.
-  return { ...present(toApi(row), maps ?? await lookups(env, userId)), attachments: files.results.map(presentAttachment) };
+  return { ...present(toApi(row), maps ?? await lookups(env, userId, actor)), attachments: files.results.map(presentAttachment) };
 }
 
 /** Timeline for one note, oldest first. @param {Record<string, any>} env @param {string} userId @param {string} noteId */
@@ -231,8 +243,8 @@ function labelIds(maps, names) {
  * @param {'note' | 'feature'} kind
  */
 export async function createNote(env, userId, actor, input, kind) {
-  const project = await resolveProject(env, userId, input.project);
-  const maps = await lookups(env, userId);
+  const project = await resolveProject(env, userId, actor, input.project);
+  const maps = await lookups(env, userId, actor);
   const patch = {
     id: crypto.randomUUID(),
     kind,
@@ -245,7 +257,7 @@ export async function createNote(env, userId, actor, input, kind) {
   };
   if (!patch.title && !patch.body) throw new HttpError(400, 'title or body is required');
   const [saved] = await saveNotes(env, userId, actor, [{ before: null, patch }]);
-  return getNote(env, userId, saved.id, maps);
+  return getNote(env, userId, actor, saved.id, maps);
 }
 
 /**
@@ -258,8 +270,8 @@ export async function createNote(env, userId, actor, input, kind) {
  */
 export async function updateNote(env, userId, actor, id, input) {
   // One lookup of projects, labels and boards serves the whole update (it used to run up to four times).
-  const maps = await lookups(env, userId);
-  const before = await getNote(env, userId, id, maps);
+  const maps = await lookups(env, userId, actor);
+  const before = await loadNote(env, userId, actor, id, maps);
   /** @type {Record<string, any>} */
   const patch = {};
   for (const field of ['title', 'body', 'state', 'status', 'ask', 'archived', 'pinned', 'assignee', ...TRIAGE_FIELDS]) {
@@ -269,7 +281,7 @@ export async function updateNote(env, userId, actor, id, input) {
   // Agents speak the 0..5 scale as "priority"; it is stored as priority_level.
   if (input.priority !== undefined) patch.priority_level = input.priority;
   if (typeof input.body_append === 'string') patch.body = `${patch.body ?? before.body}\n\n${input.body_append}`.trim();
-  if (input.project !== undefined) patch.project_id = (await resolveProject(env, userId, input.project))?.id ?? null;
+  if (input.project !== undefined) patch.project_id = (await resolveProject(env, userId, actor, input.project))?.id ?? null;
   // Move to a column (id or name) on the note's board, its project's or the Features page's; the column's role sets the state.
   if (input.column !== undefined) {
     const { columns } = boardOf(maps, patch.project_id !== undefined ? patch.project_id : before.project?.id ?? null);
@@ -296,7 +308,7 @@ export async function updateNote(env, userId, actor, id, input) {
   await saveNotes(env, userId, actor, [{ before, patch }]);
   // Look the new PR up right away so its title and state show up without waiting for the next poll.
   if (linkedPr) await refreshPullRequests(env, userId, [id]).catch(() => []);
-  return getNote(env, userId, id, maps);
+  return getNote(env, userId, actor, id, maps);
 }
 
 /**
@@ -307,18 +319,20 @@ export async function updateNote(env, userId, actor, id, input) {
  * @param {string} id
  */
 export async function claimFeature(env, userId, actor, id) {
+  requirePermission(actor, 'update', null, 'claim work');
+  const access = noteAccessFilter(actor);
   const now = Date.now();
   const result = await env.DB.prepare(
     `UPDATE notes SET state = 'in_progress', assignee = ?, started_at = COALESCE(started_at, ?), updated_at = ?
-     WHERE id = ? AND user_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0`,
-  ).bind(actor.name, now, now, id, userId).run();
+     WHERE id = ? AND user_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0${access.sql}`,
+  ).bind(actor.name, now, now, id, userId, ...access.binds).run();
   if (!result.meta.changes) return null;
   const insert = 'INSERT INTO note_events (id, user_id, note_id, type, actor_type, actor_name, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
   await env.DB.batch([
     env.DB.prepare(insert).bind(crypto.randomUUID(), userId, id, 'claimed', actor.type, actor.name, JSON.stringify({ by: actor.name }), now),
     env.DB.prepare(insert).bind(crypto.randomUUID(), userId, id, 'state', actor.type, actor.name, JSON.stringify({ from: 'requested', to: 'in_progress' }), now),
   ]);
-  return getNote(env, userId, id);
+  return getNote(env, userId, actor, id);
 }
 
 /**
@@ -329,10 +343,14 @@ export async function claimFeature(env, userId, actor, id) {
  * @param {unknown} projectRef
  */
 export async function claimNext(env, userId, actor, projectRef) {
-  const project = await resolveProject(env, userId, projectRef);
+  requirePermission(actor, 'update', null, 'claim work');
+  const project = await resolveProject(env, userId, actor, projectRef);
+  if (project) requirePermission(actor, 'update', project.id, 'claim work');
+  // Notes this key may not change are skipped, so they never hold up the queue.
+  const access = noteAccessFilter(actor);
   const query = project
-    ? env.DB.prepare(`SELECT id FROM notes WHERE user_id = ? AND project_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0 ORDER BY ${CLAIM_ORDER} LIMIT ?`).bind(userId, project.id, CLAIM_CANDIDATES)
-    : env.DB.prepare(`SELECT id FROM notes WHERE user_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0 ORDER BY ${CLAIM_ORDER} LIMIT ?`).bind(userId, CLAIM_CANDIDATES);
+    ? env.DB.prepare(`SELECT id FROM notes WHERE user_id = ? AND project_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0${access.sql} ORDER BY ${CLAIM_ORDER} LIMIT ?`).bind(userId, project.id, ...access.binds, CLAIM_CANDIDATES)
+    : env.DB.prepare(`SELECT id FROM notes WHERE user_id = ? AND kind = 'feature' AND state = 'requested' AND deleted_at IS NULL AND archived = 0${access.sql} ORDER BY ${CLAIM_ORDER} LIMIT ?`).bind(userId, ...access.binds, CLAIM_CANDIDATES);
   const { results } = await query.all();
   for (const { id } of results) {
     const claimed = await claimFeature(env, userId, actor, String(id));
@@ -346,11 +364,12 @@ export async function claimNext(env, userId, actor, projectRef) {
  * open work come first, then newest triage first.
  * @param {Record<string, any>} env
  * @param {string} userId
+ * @param {import('./notes.js').Actor} actor
  */
-export async function listBatches(env, userId) {
-  const { results } = await env.DB.prepare(`SELECT * FROM notes WHERE user_id = ? AND batch != '' AND deleted_at IS NULL ORDER BY ${CLAIM_ORDER} LIMIT ?`)
-    .bind(userId, MAX_BATCH_NOTES).all();
-  const maps = await lookups(env, userId);
+export async function listBatches(env, userId, actor) {
+  const { results } = await env.DB.prepare(`SELECT * FROM notes WHERE user_id = ? AND batch != '' AND deleted_at IS NULL${outsideSql('project_id')} ORDER BY ${CLAIM_ORDER} LIMIT ?`)
+    .bind(userId, deniedProjects(actor, 'read'), MAX_BATCH_NOTES).all();
+  const maps = await lookups(env, userId, actor);
   /** @type {Map<string, { batch: string, open: number, analyzed_at: number, pull_requests: string[], notes: any[] }>} */
   const batches = new Map();
   for (const row of results) {

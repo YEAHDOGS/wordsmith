@@ -19,6 +19,7 @@
   import { fly, fade, slide } from 'svelte/transition';
   import { MediaQuery } from 'svelte/reactivity';
   import Timeline from './Timeline.svelte';
+  import NoteAccess from './NoteAccess.svelte';
   import LabelPicker from './LabelPicker.svelte';
   import ColorPicker from './ColorPicker.svelte';
   import Attachments from './Attachments.svelte';
@@ -356,6 +357,8 @@
               </div>
 
             <LabelPicker selected={note.label_ids} onchange={(label_ids) => set({ label_ids })} />
+
+            <NoteAccess {note} />
 
             <!-- On phones, copy and share live here instead of the toolbar -->
             <div class="grid grid-cols-2 divide-x divide-line border border-line sm:hidden">

@@ -6,7 +6,7 @@ import { json, readJson } from '../../../../lib/http.js';
 export async function onRequestGet({ request, env, data }) {
   const query = new URL(request.url).searchParams;
   const kind = query.get('kind');
-  return json({ notes: await listNotes(env, data.auth.user.id, query, kind === 'note' || kind === 'feature' ? kind : null) });
+  return json({ notes: await listNotes(env, data.auth.user.id, data.actor, query, kind === 'note' || kind === 'feature' ? kind : null) });
 }
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any> }} context */

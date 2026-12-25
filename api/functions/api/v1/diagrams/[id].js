@@ -9,17 +9,17 @@ const TEXT_HEADERS = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Contr
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any>, params: { id: string } }} context */
 export async function onRequestGet({ request, env, data, params }) {
-  const diagram = await getDiagram(env, data.auth.user.id, params.id);
+  const diagram = await getDiagram(env, data.auth.user.id, data.actor, params.id);
   if (new URL(request.url).searchParams.get('format') === MERMAID) return new Response(diagram.mermaid, { headers: TEXT_HEADERS });
   return json({ diagram });
 }
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any>, params: { id: string } }} context */
 export async function onRequestPatch({ request, env, data, params }) {
-  return json({ diagram: await updateDiagram(env, data.auth.user.id, params.id, await readJson(request)) });
+  return json({ diagram: await updateDiagram(env, data.auth.user.id, data.actor, params.id, await readJson(request)) });
 }
 
 /** @param {{ env: Record<string, any>, data: Record<string, any>, params: { id: string } }} context */
 export async function onRequestDelete({ env, data, params }) {
-  return json(await deleteDiagram(env, data.auth.user.id, params.id));
+  return json(await deleteDiagram(env, data.auth.user.id, data.actor, params.id));
 }

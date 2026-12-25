@@ -57,8 +57,8 @@
           "kept": "Deleted when the sign-in finishes. It stops working after 10 minutes either way."
         },
         {
-          "name": "Agent API tokens",
-          "what": "The name you give each token, a SHA-256 hash of it (never the token itself), its first few characters so you can tell tokens apart, and when it was created, last used (updated at most once an hour) and revoked.",
+          "name": "Agent API keys",
+          "what": "The name you give each token, what you allow it to do, a SHA-256 hash of it (never the token itself), its first few characters so you can tell tokens apart, and when it was created, last used (updated at most once an hour) and revoked.",
           "where": "d1",
           "why": "So your AI agents can read and update your notes, and so you can see which tokens are in use.",
           "kept": "Until you delete your account. Revoking a token stops it working immediately; the revoked entry stays in your token list as a record."

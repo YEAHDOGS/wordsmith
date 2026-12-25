@@ -1,6 +1,7 @@
 // Sessions (web cookie or native bearer) and agent API tokens.
 import { HttpError, isTrustedOrigin } from './http.js';
 import { randomToken, sha256 } from './crypto.js';
+import { deniedIn } from '../../src/lib/agent-access.js';
 import { APP_HOST, SHORT_HOSTS, TOP_PLAN, TRIAL_ENDED, planOf, trialEndsAt } from '../../src/lib/models.js';
 
 export const SESSION_COOKIE = 'ws_session';
@@ -21,11 +22,14 @@ const PAYWALL_OPTIONAL = 'optional';
 // models.js planOf turns them into a plan.
 const MEMBERSHIPS = `(SELECT json_group_array(json_object('level_id', m.level_id, 'duration', m.duration, 'amount', m.amount, 'currency', m.currency, 'status', m.status, 'period_end', m.period_end))
   FROM memberships m WHERE m.email IN (SELECT lower(i.email) FROM identities i WHERE i.user_id = u.id AND i.email_verified = 1)) AS memberships`;
+// The rules of every project that limits agent keys, as a JSON array, read along with the key.
+const PROJECT_RULES = `(SELECT json_group_array(json_object('id', p.id, 'rules', json(p.agent_rules))) FROM projects p
+  WHERE p.user_id = t.user_id AND p.agent_rules != '[]') AS project_rules`;
 const USER_COLUMNS = `u.id, u.email, u.name, u.avatar_url, u.created_at, u.access, u.plan, ${MEMBERSHIPS}`;
 
 /** plan: the best plan the account holds now (models.js planOf), null when locked.
  * @typedef {{ id: string, email: string | null, name: string | null, avatar_url: string | null, created_at: number, access: string, plan: import('../../src/lib/models.js').Plan | null, trial_ends_at: number }} User */
-/** @typedef {{ user: User, via: 'cookie' | 'bearer' | 'token', tokenHash: string, tokenName?: string, tokenColor?: string }} Auth */
+/** @typedef {{ user: User, via: 'cookie' | 'bearer' | 'token', tokenHash: string, tokenName?: string, tokenColor?: string, key?: import('./permissions.js').AgentKey }} Auth key: what an agent token may do */
 
 /**
  * Worker Previews and staging never lock anyone out: an account with no plan there gets TOP_PLAN, so a pull request
@@ -96,14 +100,17 @@ export async function getAuth(request, env) {
 
   if (token.startsWith(API_TOKEN_PREFIX)) {
     const row = await env.DB.prepare(
-      `SELECT t.last_used_at, t.name AS token_name, t.color AS token_color, ${USER_COLUMNS} FROM api_tokens t JOIN users u ON u.id = t.user_id
+      `SELECT t.id AS token_id, t.can_create, t.can_update, t.can_delete, t.last_used_at, t.name AS token_name, t.color AS token_color, ${PROJECT_RULES}, ${USER_COLUMNS} FROM api_tokens t JOIN users u ON u.id = t.user_id
        WHERE t.token_hash = ? AND t.revoked_at IS NULL`,
     ).bind(tokenHash).first();
     if (!row) return null;
     if (!row.last_used_at || now - Number(row.last_used_at) > TOKEN_TOUCH_MS) {
       await env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?').bind(now, tokenHash).run();
     }
-    return { user: pickUser(row, open), via: 'token', tokenHash, tokenName: String(row.token_name || ''), tokenColor: String(row.token_color || 'default') };
+    const id = String(row.token_id);
+    const projects = Object.fromEntries(JSON.parse(row.project_rules || '[]').map((/** @type {any} */ project) => [project.id, deniedIn(project.rules, id)]));
+    const key = { id, projects, create: Boolean(row.can_create), update: Boolean(row.can_update), delete: Boolean(row.can_delete) };
+    return { user: pickUser(row, open), via: 'token', tokenHash, tokenName: String(row.token_name || ''), tokenColor: String(row.token_color || 'default'), key };
   }
 
   const row = await env.DB.prepare(

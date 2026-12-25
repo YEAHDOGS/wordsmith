@@ -7,10 +7,10 @@ const CREATED = 201;
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any> }} context */
 export async function onRequestGet({ request, env, data }) {
-  return json({ diagrams: await listDiagrams(env, data.auth.user.id, new URL(request.url).searchParams) });
+  return json({ diagrams: await listDiagrams(env, data.auth.user.id, data.actor, new URL(request.url).searchParams) });
 }
 
 /** @param {{ request: Request, env: Record<string, any>, data: Record<string, any> }} context */
 export async function onRequestPost({ request, env, data }) {
-  return json({ diagram: await createDiagram(env, data.auth.user.id, await readJson(request)) }, CREATED);
+  return json({ diagram: await createDiagram(env, data.auth.user.id, data.actor, await readJson(request)) }, CREATED);
 }

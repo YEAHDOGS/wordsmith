@@ -49,6 +49,7 @@ Loop:
 8. Designs: a project can carry diagrams of its system. Read them before changing what they show: GET ${url('/api/v1/diagrams?project=<project>')}, then GET ${url('/api/v1/diagrams/<id>')}.
    Draw one: POST ${url('/api/v1/diagrams')} with {"name":"...","project":"...","nodes":[{"id":"api","title":"API","kind":"service"}],"edges":[{"from":"api","to":"db","label":"SQL"}]}. Keep one true: PATCH it with add_nodes, remove_nodes, add_edges, remove_edges.
 9. Need a project that doesn't exist yet? POST ${url('/api/v1/projects')} with {"name":"...","repo":"owner/name"} (409 means it already exists; use that one).
+10. A 403 about your key's access, or a note that is read-only for it, is the owner's decision: report it and move on, never work around it.
 Every call is timestamped on the feature's timeline under your token's name.`;
 }
 

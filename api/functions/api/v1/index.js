@@ -1,5 +1,6 @@
 // GET /api/v1 - self-describing index so an agent handed just a token and this URL can find its way.
 import { json } from '../../../lib/http.js';
+import { describeKey } from '../../../lib/permissions.js';
 import { AUDIO_TYPES, COLORS, DIFFICULTY_LABELS, EDGE_STYLES, FEATURE_STATES, MAX_AUDIO_BYTES, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, NODE_KINDS, SMALL_DIFFICULTY } from '../../../../src/lib/models.js';
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -38,7 +39,7 @@ const ENDPOINTS = [
 export function onRequestGet({ data }) {
   return json({
     app: 'wordsmith',
-    you: data.actor,
+    you: data.actor.key ? { ...data.actor, key: describeKey(data.actor.key) } : data.actor,
     states: FEATURE_STATES,
     difficulty: DIFFICULTY_LABELS,
     triage: [
@@ -47,6 +48,7 @@ export function onRequestGet({ data }) {
       'Small fixes share one batch per day (small-fixes-YYYY-MM-DD) and ship in one pull request. Larger work stays requested, analyzed but unclaimed, for the owner to discuss.',
       'GET /api/v1/batches shows what earlier agents grouped and shipped.',
     ],
+    permissions: 'you.key says what your key may do: create, update, delete (reading is on except in projects the owner hides from your key). delete covers designs, attached files, archiving, blanking out text and removing design boxes or arrows. you.key.projects lists what is taken away in single projects, by project id; a project you cannot read is left out everywhere. Taking a note or design out of a project counts as delete there. The owner can also make a note read-only for your key: writable on every note says whether you may change it. A refusal is a 403; only the owner can change it, so report it and move on.',
     workflow: [
       'Start with GET /api/v1/context (standing context), then GET /api/v1/projects/:project/context?format=md for the project you work on.',
       'Send an X-Agent-Session header (letters, digits, . _ -, up to 32) naming your session, so sessions sharing a token show apart on claims and timelines.',

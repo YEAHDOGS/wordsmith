@@ -4,7 +4,9 @@ import { requireAuth } from '../../../../lib/auth.js';
 import { assertRoomOnNote, bucket, checkUpload, presentAttachment, release, reserve } from '../../../../lib/attachments.js';
 import { HttpError, json } from '../../../../lib/http.js';
 import { actorFor } from '../../../../lib/notes.js';
+import { canRead, requireNoteAccess, requirePermission } from '../../../../lib/permissions.js';
 import { rateLimit } from '../../../../lib/rate-limit.js';
+import { toApi } from '../../../../lib/rows.js';
 import { isId } from '../../../../../src/lib/models.js';
 
 const UPLOADS_PER_DAY = 300;
@@ -15,11 +17,16 @@ export async function onRequestPost(context) {
   const { request, env, params } = context;
   const auth = await requireAuth(context, { allowToken: true });
   if (!isId(params.id)) throw new HttpError(400, 'Bad note id');
+  const actor = actorFor(auth);
+  // Before the count, so a read-only key can't use up the account's uploads.
+  requirePermission(actor, 'update');
   const files = bucket(env);
   await rateLimit(env, `upload:${auth.user.id}`, UPLOADS_PER_DAY, DAY_MS);
 
-  const note = await env.DB.prepare('SELECT id FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL').bind(params.id, auth.user.id).first();
-  if (!note) throw new HttpError(404, 'Note not found. Sync it first, then upload.');
+  const note = await env.DB.prepare('SELECT id, project_id, agent_access, agent_keys FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL').bind(params.id, auth.user.id).first();
+  // One answer for both, so a key can't tell a hidden note from a missing one.
+  if (!note || !canRead(actor, note.project_id)) throw new HttpError(404, 'Note not found. Sync it first, then upload.');
+  requireNoteAccess(actor, toApi(note));
   await assertRoomOnNote(env, params.id);
 
   const type = (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
@@ -45,7 +52,6 @@ export async function onRequestPost(context) {
 
   const now = Date.now();
   const row = { id, user_id: auth.user.id, note_id: params.id, r2_key: key, name, type, size, created_at: now, updated_at: now, deleted_at: null };
-  const actor = actorFor(auth);
   let saved;
   try {
     [saved] = await env.DB.batch([

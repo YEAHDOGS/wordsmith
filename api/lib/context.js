@@ -4,6 +4,7 @@
 import { featuresMarkdown, listNotes, resolveProject } from './agent.js';
 import { presentAttachment } from './attachments.js';
 import { HttpError } from './http.js';
+import { deniedProjects, outsideSql } from './permissions.js';
 import { safeJson, toApi } from './rows.js';
 import { toMermaid } from '../../src/lib/diagram.js';
 import { MAX_CONTEXT } from '../../src/lib/models.js';
@@ -33,17 +34,18 @@ const presentEvent = (row) => ({ ...row, data: safeJson(row.data, {}) });
  * Oldest first; pass `cursor` back as `since` and `after` back as `after` to continue. Several events often share one
  * timestamp (a save stamps all of its events alike), so the page boundary is a (time, id) pair: `after` is the id of
  * the last event returned, and the next page resumes inside that timestamp instead of skipping the rest of it.
- * @param {Record<string, any>} env @param {string} userId @param {URLSearchParams} query
+ * A purged note no longer says which project it was in, so whatever is left of its history is never shown.
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {URLSearchParams} query
  */
-export async function eventsFeed(env, userId, query) {
+export async function eventsFeed(env, userId, actor, query) {
   const since = Math.max(0, Number(query.get('since')) || 0);
   const after = query.get('after') || '';
   const limit = bounded(query, 'limit', DEFAULT_EVENTS, MAX_EVENTS);
   const { results } = await env.DB.prepare(
     `SELECT e.id, e.note_id, n.title AS note_title, n.project_id, e.type, e.actor_type, e.actor_name, e.data, e.created_at
-     FROM note_events e LEFT JOIN notes n ON n.id = e.note_id AND n.user_id = e.user_id
-     WHERE e.user_id = ?1 AND (e.created_at > ?2 OR (?3 != '' AND e.created_at = ?2 AND e.id > ?3)) ORDER BY e.created_at, e.id LIMIT ?4`,
-  ).bind(userId, since, after, limit + 1).all();
+     FROM note_events e JOIN notes n ON n.id = e.note_id AND n.user_id = e.user_id
+     WHERE e.user_id = ?1 AND (e.created_at > ?2 OR (?3 != '' AND e.created_at = ?2 AND e.id > ?3)) AND n.purged_at IS NULL${outsideSql('n.project_id', '?5')} ORDER BY e.created_at, e.id LIMIT ?4`,
+  ).bind(userId, since, after, limit + 1, deniedProjects(actor, 'read')).all();
   const more = results.length > limit;
   const events = results.slice(0, limit).map(presentEvent);
   const last = events.at(-1);
@@ -53,12 +55,12 @@ export async function eventsFeed(env, userId, query) {
 /**
  * One project's whole working picture: its mission statement, every open feature with its analysis, recent events and
  * attachment links. Large projects are cut down predictably (truncated says what was dropped).
- * @param {Record<string, any>} env @param {string} userId @param {string} ref project id or name @param {URLSearchParams} query
+ * @param {Record<string, any>} env @param {string} userId @param {import('./notes.js').Actor} actor @param {string} ref project id or name @param {URLSearchParams} query
  */
-export async function projectContext(env, userId, ref, query) {
-  const project = await resolveProject(env, userId, ref);
+export async function projectContext(env, userId, actor, ref, query) {
+  const project = await resolveProject(env, userId, actor, ref);
   if (!project) throw new HttpError(NOT_FOUND, 'Project not found');
-  const features = await listNotes(env, userId, new URLSearchParams({ project: project.id, state: OPEN_STATES, limit: String(MAX_FEATURES) }), 'feature');
+  const features = await listNotes(env, userId, actor, new URLSearchParams({ project: project.id, state: OPEN_STATES, limit: String(MAX_FEATURES) }), 'feature');
   const since = Math.max(0, Number(query.get('events_since')) || 0);
   // Joined on the project rather than listing note ids: D1 caps bound parameters at 100.
   const { results: files } = await env.DB.prepare(

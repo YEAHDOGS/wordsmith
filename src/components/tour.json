@@ -102,7 +102,7 @@
       "title": "Connect your agents over MCP",
       "body": "wordsmith works with Claude Code, Codex, T3 Code and any MCP client. Set it up once, then your agents read your tickets, claim them, open pull requests and report back.",
       "points": [
-        "Create an API token for each agent under Agent API tokens, and save it as WORDSMITH_TOKEN where the agent runs.",
+        "Create a key for each agent under Agent API keys, choose what it may do, and save it as WORDSMITH_TOKEN where the agent runs.",
         "Add wordsmith as an MCP server. For Claude Code that's the command below; Settings has the block for Codex and any other client.",
         "Ask the agent to call get_context to check. No MCP? Paste Agent setup into AGENTS.md or CLAUDE.md instead.",
         "Schedule the triage prompt, and review one pull request a day. Standing context holds preferences every agent reads."

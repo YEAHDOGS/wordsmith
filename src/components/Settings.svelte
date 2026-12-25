@@ -1,14 +1,6 @@
-<script module>
-  // The token list is kept for a few minutes across visits to Settings, so opening the page isn't a request every time.
-  const TOKENS_FRESH_MS = 300_000;
-  /** @type {{ at: number, tokens: any[] | null }} */
-  const tokenCache = { at: 0, tokens: null };
-</script>
-
 <script>
   // Account, linked providers, agent API tokens, appearance, the app version and installers, local speech models, the step-by-step guide to
   // connecting an agent (T3 Code or any other), its two copy-paste prompts, and webhook help. One stacked column on phones, a 1px grid of cards from lg up.
-  import KeyRound from '@lucide/svelte/icons/key-round';
   import Copy from '@lucide/svelte/icons/copy';
   import LogOut from '@lucide/svelte/icons/log-out';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -16,6 +8,7 @@
   import Compass from '@lucide/svelte/icons/compass';
   import Lock from '@lucide/svelte/icons/lock';
   import { tour } from '../lib/tour.svelte.js';
+  import AgentKeys from './AgentKeys.svelte';
   import { fade, slide } from 'svelte/transition';
   import ProviderIcon from './ProviderIcon.svelte';
   import AppearanceSettings from './AppearanceSettings.svelte';
@@ -27,10 +20,8 @@
   import TrialMeter from './TrialMeter.svelte';
   import { auth, openExternal } from '../lib/auth.svelte.js';
   import { store } from '../lib/store.svelte.js';
-  import { IS_NATIVE, api, apiUrl } from '../lib/api.js';
-  import { COLORS, MAX_NAME, PROVIDERS } from '../lib/models.js';
-  import { DOT_BG, DOT_TEXT } from '../lib/colors.js';
-  import { ago, fullTime } from '../lib/time.js';
+  import { IS_NATIVE, apiUrl } from '../lib/api.js';
+  import { PROVIDERS } from '../lib/models.js';
   import { reveal } from '../lib/reveal.js';
   import { githubProfileUrl } from '../lib/github-public.js';
   import { agentInstructions, mcpSetup, triagePrompt } from './agent-prompts.js';
@@ -46,13 +37,6 @@
   const SETUP_PREVIEW_LINES = 4;
   const WIDE_SCREEN = '(min-width: 1024px)';
 
-  /** @type {any[]} */
-  // The token whose color dots are open, if any.
-  let pickingColor = $state('');
-  let tokens = $state([]);
-  let tokenName = $state('');
-  let secret = $state('');
-  let error = $state('');
   let copiedKey = $state('');
   /** @type {Record<string, boolean>} */
   let open = $state({ setup: matchMedia(WIDE_SCREEN).matches, triage: false });
@@ -68,20 +52,7 @@
     { key: 'triage', title: TEXT.triage, hint: TEXT.triageHint, text: triagePrompt(apiUrl) },
   ]);
 
-  async function loadTokens() {
-    if (tokenCache.tokens && Date.now() - tokenCache.at < TOKENS_FRESH_MS) {
-      tokens = tokenCache.tokens;
-      return;
-    }
-    try {
-      tokens = (await api('/api/tokens')).tokens;
-      Object.assign(tokenCache, { at: Date.now(), tokens: $state.snapshot(tokens) });
-    } catch (failure) {
-      error = /** @type {Error} */ (failure).message;
-    }
-  }
   $effect(() => {
-    loadTokens();
     // Linked accounts come with the session, which start-up may have skipped. Not in the demo: a full load ends it.
     if (!auth.sessionFetched && !auth.demo) auth.load();
   });
@@ -92,40 +63,6 @@
       if (url) githubUrl = url;
     });
   });
-
-  /** @param {SubmitEvent} event */
-  async function createToken(event) {
-    event.preventDefault();
-    error = '';
-    try {
-      const result = await api('/api/tokens', { method: 'POST', body: { name: tokenName } });
-      secret = result.secret;
-      tokenName = '';
-      tokens = [result.token, ...tokens];
-      tokenCache.tokens = $state.snapshot(tokens);
-    } catch (failure) {
-      error = /** @type {Error} */ (failure).message;
-    }
-  }
-
-  /** Every note the token creates takes this color (the server stamps it). @param {any} token @param {string} color */
-  async function setTokenColor(token, color) {
-    const before = token.color;
-    token.color = color;
-    pickingColor = '';
-    tokenCache.tokens = $state.snapshot(tokens);
-    await api(`/api/tokens/${token.id}`, { method: 'PATCH', body: { color } }).catch((failure) => {
-      token.color = before;
-      error = failure.message;
-    });
-  }
-
-  /** @param {string} id */
-  async function revoke(id) {
-    await api(`/api/tokens/${id}`, { method: 'DELETE' }).catch((failure) => (error = failure.message));
-    tokens = tokens.filter((token) => token.id !== id);
-    tokenCache.tokens = $state.snapshot(tokens);
-  }
 
   /** @param {string} key @param {string} text */
   async function copy(key, text) {
@@ -209,52 +146,7 @@
 
     <!-- Flex column so the token list can fill whatever height the Account card sets for this row -->
     <section class="{CARD} flex min-h-0 flex-col" use:reveal={1}>
-      <h2 class={HEADING}>{TEXT.tokens}</h2>
-      <p class={HINT}>{TEXT.tokensHint}</p>
-      <form class="mb-3 flex gap-2" onsubmit={createToken}>
-        <input bind:value={tokenName} maxlength={MAX_NAME} placeholder={TEXT.tokenName} aria-label={TEXT.tokenName}
-          class="min-w-0 flex-1 border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none" />
-        <button class="spring press shrink-0 bg-accent px-4 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-40" disabled={!tokenName.trim()}>{TEXT.create}</button>
-      </form>
-      {#if secret}
-        <div class="mb-3 rounded-ui-sm border border-accent bg-accent-soft p-3" transition:slide={SWAP}>
-          <p class="mb-2 text-xs font-semibold">{TEXT.secretOnce}</p>
-          <div class="flex flex-wrap items-center gap-2">
-            <code class="selectable min-w-0 flex-1 basis-40 font-mono text-xs break-all">{secret}</code>
-            {@render copyButton('secret', secret)}
-          </div>
-        </div>
-      {/if}
-      {#if error}<p class="mb-3 text-xs wrap-break-word text-accent" role="alert" transition:slide={SWAP}>{error}</p>{/if}
-      <!-- The list is absolutely positioned so it never grows the row: the Account card sets the height, the list scrolls inside it -->
-      <div class="relative min-h-40 flex-1">
-        <ul class="absolute inset-0 divide-y divide-line overflow-y-auto overscroll-contain {BOX}">
-          {#each tokens as token (token.id)}
-            <li class="px-3 py-2" transition:slide={SWAP}>
-              <div class="flex items-center gap-3">
-                <button class="spring press -m-1 shrink-0 p-1 {DOT_TEXT[token.color] || DOT_TEXT.default}" aria-expanded={pickingColor === token.id}
-                  aria-label={TEXT.tokenColor.replace('{name}', token.name)} title={TEXT.tokenColor.replace('{name}', token.name)}
-                  onclick={() => (pickingColor = pickingColor === token.id ? '' : token.id)}><KeyRound class="size-4" /></button>
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-semibold">{token.name}</p>
-                  <p class="truncate font-mono text-[0.6875rem] text-ink-faint" title={fullTime(token.last_used_at)}>{token.prefix}… · {token.last_used_at ? `${TEXT.lastUsed} ${ago(token.last_used_at)}` : TEXT.never}</p>
-                </div>
-                <button class="spring press shrink-0 px-2 py-1 text-xs text-ink-muted hover:text-accent" onclick={() => revoke(token.id)}>{TEXT.revoke}</button>
-              </div>
-              {#if pickingColor === token.id}
-                <div class="flex flex-wrap gap-2 pt-2 pl-7" role="group" aria-label={TEXT.tokenColor.replace('{name}', token.name)} transition:slide={SWAP}>
-                  {#each COLORS as color (color)}
-                    <button class="spring press size-5 rounded-full {DOT_BG[color]} {token.color === color ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : 'hover:scale-110'}"
-                      aria-label={color} aria-pressed={token.color === color} title={color} onclick={() => setTokenColor(token, color)}></button>
-                  {/each}
-                </div>
-              {/if}
-            </li>
-          {:else}
-            <li class="px-3 py-4 text-center text-xs text-ink-faint" in:fade={SWAP}>{TEXT.noTokens}</li>
-          {/each}
-        </ul>
-      </div>
+      <AgentKeys {copyButton} />
     </section>
 
     <section class={CARD} use:reveal={2}>
