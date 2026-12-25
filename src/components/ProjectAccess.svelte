@@ -32,6 +32,25 @@
   $effect(() => {
     agentKeys.load();
   });
+
+  /** The last switch flipped while changes are being saved, with the key's own rule from before. @type {{ key: string, permission: string, rule: any } | null} */
+  let last = null;
+
+  /**
+   * Flips one switch, from what the click before left. One switch can move others (Read takes the rest with it), so a
+   * second quick click on it puts the key's rule back as it was.
+   * @param {string} key @param {string} permission
+   */
+  function flip(key, permission) {
+    if (!saver.saving) last = null;
+    saver.save(project.id, (stored) => {
+      const now = stored.agent_rules ?? [];
+      const undo = last?.key === key && last.permission === permission ? last : null;
+      last = undo ? null : { key, permission, rule: now.find((/** @type {any} */ rule) => rule.key === key) };
+      if (!undo) return { agent_rules: withRule(now, key, permission, deniedIn(now, key).includes(permission)) };
+      return { agent_rules: [...now.filter((/** @type {any} */ rule) => rule.key !== key), ...(undo.rule ? [undo.rule] : [])] };
+    });
+  }
 </script>
 
 <h2 class={HEADING}>{TEXT.projectAccess}</h2>
@@ -49,7 +68,7 @@
         </p>
       </div>
       <KeyPermissions busy={saver.saving} permissions={PROJECT_PERMISSIONS} allowed={PROJECT_PERMISSIONS.filter((permission) => !denied.includes(permission))} locked={row.locked}
-        label={TEXT.allowed.replace('{name}', row.name)} onchange={(permission, on) => saver.save(project.id, (stored) => ({ agent_rules: withRule(stored.agent_rules ?? [], row.id, permission, on) }))} />
+        label={TEXT.allowed.replace('{name}', row.name)} onchange={(permission) => flip(row.id, permission)} />
     </li>
   {/each}
 </ul>

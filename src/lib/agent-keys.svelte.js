@@ -17,6 +17,8 @@ class AgentKeys {
   /** True until every change made so far has its answer. */
   saving = $state(false);
   #unsaved = 0;
+  /** Where the clicks still being saved leave each switch, by key and column. @type {Map<string, boolean>} */
+  #wanted = new Map();
   /** Changes go out one at a time, so the last switch flipped is the one that stays. @type {Promise<any>} */
   #queue = Promise.resolve();
 
@@ -78,7 +80,10 @@ class AgentKeys {
       if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
       return null;
     } finally {
-      if (account === this.#account) this.saving = --this.#unsaved > 0;
+      if (account === this.#account) {
+        this.saving = --this.#unsaved > 0;
+        if (!this.saving) this.#wanted.clear();
+      }
     }
   }
 
@@ -93,6 +98,14 @@ class AgentKeys {
     await this.#change(() => api(`/api/tokens/${id}`, { method: 'PATCH', body: patch }), () => Object.assign(this.list.find((key) => key.id === id) ?? {}, patch));
   }
 
+  /** Flips one can_* column. A second click before the first is saved undoes it. @param {string} id @param {string} column */
+  toggle(id, column) {
+    const click = `${id}:${column}`;
+    const on = !(this.#wanted.get(click) ?? this.list.find((key) => key.id === id)?.[column]);
+    this.#wanted.set(click, on);
+    return this.update(id, { [column]: on });
+  }
+
   /** Stops a key working. It stays listed if the server couldn't be told. @param {string} id */
   async revoke(id) {
     await this.#change(() => api(`/api/tokens/${id}`, { method: 'DELETE' }), () => (this.list = this.list.filter((key) => key.id !== id)));
@@ -103,6 +116,7 @@ class AgentKeys {
     Object.assign(this, { list: [], error: '', loaded: false, saving: false });
     this.#at = 0;
     this.#unsaved = 0;
+    this.#wanted.clear();
     this.#account++;
   }
 }
