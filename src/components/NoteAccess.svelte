@@ -23,11 +23,11 @@
     if (access === 'chosen') agentKeys.load();
   });
 
-  /** Ticks or unticks a key. Ids of revoked keys stay until the server drops them. @param {string} id @param {boolean} on */
-  function choose(id, on) {
+  /** Ticks or unticks a key, from what the click before left. Ids of revoked keys stay until the server drops them. @param {string} id */
+  function toggle(id) {
     saver.save(note.id, (stored) => {
-      const others = (stored.agent_keys ?? []).filter((/** @type {string} */ key) => key !== id);
-      return { agent_keys: on ? [...others, id] : others };
+      const keys = stored.agent_keys ?? [];
+      return { agent_keys: keys.includes(id) ? keys.filter((/** @type {string} */ key) => key !== id) : [...keys, id] };
     });
   }
 </script>
@@ -43,7 +43,7 @@
         {#each agentKeys.list as key (key.id)}
           {@const ticked = chosen.includes(key.id)}
           <li>
-            <button type="button" role="checkbox" aria-checked={ticked} onclick={() => choose(key.id, !ticked)}
+            <button type="button" role="checkbox" aria-checked={ticked} onclick={() => toggle(key.id)}
               class="spring press flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-raised {ticked ? 'text-ink' : 'text-ink-muted'}">
               <span class="flex size-4 shrink-0 items-center justify-center border {ticked ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}" aria-hidden="true">
                 <Check class="size-3 transition-[opacity,scale] duration-150 ease-spring {ticked ? '' : 'scale-50 opacity-0'}" />

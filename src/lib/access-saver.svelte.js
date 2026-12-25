@@ -22,13 +22,18 @@ export class AccessSaver {
     if (this.saving) return;
     this.saving = true;
     let message = '';
-    while (this.#waiting.length && !message) {
-      const next = /** @type {{ id: string, change: (row: any) => Record<string, any> }} */ (this.#waiting.shift());
-      const row = store.find(this.#table, next.id);
-      if (row) message = await store.setAccess(this.#table, next.id, next.change(row));
+    try {
+      while (this.#waiting.length && !message) {
+        const next = /** @type {{ id: string, change: (row: any) => Record<string, any> }} */ (this.#waiting.shift());
+        const row = store.find(this.#table, next.id);
+        if (row) message = await store.setAccess(this.#table, next.id, next.change(row));
+      }
+    } catch (failure) {
+      message = /** @type {Error} */ (failure).message;
+    } finally {
+      this.#waiting = [];
+      this.error = message;
+      this.saving = false;
     }
-    this.#waiting = [];
-    this.error = message;
-    this.saving = false;
   }
 }

@@ -307,7 +307,8 @@ class Store {
     if (!current) return;
     const next = { ...plain(current), ...accessOf(table, access) };
     this.#upsertLocal(table, next);
-    await this.#db?.put(table, [next]);
+    // Saved on the server either way; a device that couldn't store it hears it again on a later pull.
+    await this.#db?.put(table, [next]).catch(() => {});
   }
 
   /** A row from a sync request sent at `turn`. Access answered since then is newer than the row, so it goes on top. @param {Table} table @param {any} row @param {number} turn */
@@ -435,8 +436,8 @@ class Store {
       await this.#storeRows(moving);
       const turn = this.#accessTurn;
       const result = await api('/api/sync', { method: 'POST', body }).catch(async (error) => {
-        // Refused outright, so nothing went anywhere. Any other failure may have saved it. The refusal is what gets reported.
-        if (error.status < SERVER_ERROR) await this.#unsend(moving).catch(() => {});
+        // Refused outright, so nothing went anywhere. Any other failure may have saved it.
+        if (error.status < SERVER_ERROR) await this.#unsend(moving);
         throw error;
       });
       await this.#unsend(moving.filter(({ table, id }) => result.rejected.some((/** @type {any} */ refused) => refused.id === id && (!refused.table || refused.table === table))));
@@ -520,11 +521,16 @@ class Store {
     return this.#storeRows(moving);
   }
 
-  /** Stores rows on the device as they are now. All are read before anything waits, so a later edit is stored after them. @param {{ table: Table, id: string }[]} rows */
+  /**
+   * Stores rows on the device as they are now. All are read before anything waits, so a later edit is stored after them.
+   * A failing device storage doesn't stop the sync: the copy in memory is right, and a stored one without the last
+   * project only makes the server keep its own.
+   * @param {{ table: Table, id: string }[]} rows
+   */
   #storeRows(rows) {
     return Promise.all(rows.map(({ table, id }) => {
       const row = this.find(table, id);
-      return row && this.#db?.put(table, [plain(row)]);
+      return row && this.#db?.put(table, [plain(row)]).catch(() => {});
     }));
   }
 
