@@ -34,7 +34,7 @@
 
 <section class="flex flex-col gap-1.5" aria-label={TEXT.noteAccess} aria-busy={saver.saving}>
   <h3 class="flex items-center gap-1.5 text-xs text-ink-muted tv:text-base"><Bot class="size-3.5 shrink-0" />{TEXT.noteAccess}</h3>
-  <Segmented options={AGENT_ACCESS} value={access} labels={TEXT.access} label={TEXT.noteAccess} onselect={(agent_access) => saver.save(note.id, () => ({ agent_access }))} />
+  <Segmented wrap options={AGENT_ACCESS} value={access} labels={TEXT.access} label={TEXT.noteAccess} onselect={(agent_access) => saver.save(note.id, () => ({ agent_access }))} />
   <p class="text-xs text-ink-faint tv:text-base">{TEXT.accessHints[/** @type {keyof typeof TEXT.accessHints} */ (access)]}</p>
   {#if saver.error}<p class="text-xs wrap-break-word text-accent tv:text-base" role="alert" transition:slide={SLIDE}>{saver.error}</p>{/if}
   {#if access === 'chosen'}

@@ -14,7 +14,9 @@ class AgentKeys {
   #account = 0;
   /** Counts changes, so a list asked for before one of them is never shown after it. */
   #revision = 0;
+  /** True until every change made so far has its answer. */
   saving = $state(false);
+  #unsaved = 0;
   /** Changes go out one at a time, so the last switch flipped is the one that stays. @type {Promise<any>} */
   #queue = Promise.resolve();
 
@@ -51,6 +53,8 @@ class AgentKeys {
    */
   #change(send, show) {
     const account = this.#account;
+    this.#unsaved++;
+    this.saving = true;
     const done = this.#queue.then(() => (account === this.#account ? this.#run(send, show, account) : null));
     this.#queue = done;
     return done;
@@ -58,7 +62,6 @@ class AgentKeys {
 
   /** @template T @param {() => Promise<T>} send @param {(answer: T) => void} show @param {number} account @returns {Promise<T | null>} */
   async #run(send, show, account) {
-    this.saving = true;
     this.error = '';
     this.#revision++;
     try {
@@ -75,7 +78,7 @@ class AgentKeys {
       if (account === this.#account) this.error = /** @type {Error} */ (failure).message;
       return null;
     } finally {
-      if (account === this.#account) this.saving = false;
+      if (account === this.#account) this.saving = --this.#unsaved > 0;
     }
   }
 
@@ -99,6 +102,7 @@ class AgentKeys {
   clear() {
     Object.assign(this, { list: [], error: '', loaded: false, saving: false });
     this.#at = 0;
+    this.#unsaved = 0;
     this.#account++;
   }
 }

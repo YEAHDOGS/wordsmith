@@ -7,8 +7,8 @@
   const KEY_STEPS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
   const FULL_WIDTH_PERCENT = 100;
 
-  /** @type {{ options: readonly string[], value: string, labels: Record<string, string>, label: string, onselect: (option: any) => void, disabled?: boolean }} disabled: shown but locked (e.g. while recording) */
-  let { options, value, labels, label, onselect, disabled = false } = $props();
+  /** @type {{ options: readonly string[], value: string, labels: Record<string, string>, label: string, onselect: (option: any) => void, disabled?: boolean, wrap?: boolean }} disabled: shown but locked (e.g. while recording). wrap: long names take a second line instead of being cut off */
+  let { options, value, labels, label, onselect, disabled = false, wrap = false } = $props();
 
   const index = $derived(Math.max(0, options.indexOf(value)));
 
@@ -29,7 +29,7 @@
     style:width="calc((100% - 0.25rem) / {options.length})" style:transform="translateX({index * FULL_WIDTH_PERCENT}%)"></span>
   {#each options as option (option)}
     <button type="button" role="radio" aria-checked={value === option} tabindex={value === option ? 0 : -1} {disabled}
-      class="spring press relative truncate px-2 py-2 text-sm short:py-1 short:text-xs {value === option ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'}"
+      class="spring press relative {wrap ? 'min-w-0 wrap-break-word' : 'truncate'} px-2 py-2 text-sm short:py-1 short:text-xs {value === option ? 'font-semibold text-ink' : 'text-ink-muted hover:text-ink'}"
       onclick={() => onselect(option)}>{labels[option]}</button>
   {/each}
 </div>

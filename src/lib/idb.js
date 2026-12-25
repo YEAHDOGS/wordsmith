@@ -78,6 +78,22 @@ export class LocalDb {
     await committed(tx);
   }
 
+  /**
+   * Changes some fields of a stored row, if there is one, and leaves the rest as it is: another tab may have stored newer
+   * edits. @param {string} store @param {string} id @param {Record<string, any>} fields
+   */
+  async patch(store, id, fields) {
+    const changes = JSON.parse(JSON.stringify(fields));
+    const db = await this.ready;
+    const tx = db.transaction(store, 'readwrite');
+    const rows = tx.objectStore(store);
+    const request = rows.get(id);
+    request.onsuccess = () => {
+      if (request.result) rows.put({ ...request.result, ...changes });
+    };
+    await committed(tx);
+  }
+
   /** @param {string} key */
   async getMeta(key) {
     const db = await this.ready;

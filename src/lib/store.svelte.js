@@ -305,10 +305,9 @@ class Store {
     this.#pullFrom = Math.min(this.#pullFrom, access.updated_at - ACCESS_OVERLAP_MS);
     const current = this.find(table, access.id);
     if (!current) return;
-    const next = { ...plain(current), ...accessOf(table, access) };
-    this.#upsertLocal(table, next);
+    this.#upsertLocal(table, { ...plain(current), ...accessOf(table, access) });
     // Saved on the server either way; a device that couldn't store it hears it again on a later pull.
-    await this.#db?.put(table, [next]).catch(() => {});
+    await this.#db?.patch(table, access.id, accessOf(table, access)).catch(() => {});
   }
 
   /** A row from a sync request sent at `turn`. Access answered since then is newer than the row, so it goes on top. @param {Table} table @param {any} row @param {number} turn */
@@ -433,7 +432,7 @@ class Store {
           moving.push({ table: name, id, from: sentRows.get(key)[MOVED_FROM] });
         }
       }
-      await this.#storeRows(moving);
+      await this.#storeOrigins(moving);
       const turn = this.#accessTurn;
       const result = await api('/api/sync', { method: 'POST', body }).catch(async (error) => {
         // Refused outright, so nothing went anywhere. Any other failure may have saved it.
@@ -518,19 +517,19 @@ class Store {
       const row = this.find(table, id);
       if (row) row[MOVED_FROM] = from;
     }
-    return this.#storeRows(moving);
+    return this.#storeOrigins(moving);
   }
 
   /**
-   * Stores rows on the device as they are now. All are read before anything waits, so a later edit is stored after them.
+   * Stores where these rows were moved from (MOVED_FROM), leaving the rest of the stored rows alone.
    * A failing device storage doesn't stop the sync: the copy in memory is right, and a stored one without the last
    * project only makes the server keep its own.
    * @param {{ table: Table, id: string }[]} rows
    */
-  #storeRows(rows) {
+  #storeOrigins(rows) {
     return Promise.all(rows.map(({ table, id }) => {
       const row = this.find(table, id);
-      return row && this.#db?.put(table, [plain(row)]).catch(() => {});
+      return row && this.#db?.patch(table, id, { [MOVED_FROM]: plain(row)[MOVED_FROM] }).catch(() => {});
     }));
   }
 

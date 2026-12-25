@@ -16,17 +16,18 @@
     return `repeat(auto-fit, minmax(clamp(${share}, (${count * SWITCH_REM}rem - 100%) * 999, ${count % 2 ? '100%' : '(100% - 1px) / 2'}), 1fr))`;
   });
 
-  /** Where clicks still being saved leave each switch, so a second quick click undoes the first. @type {Record<string, boolean>} */
-  let wanted = {};
+  /** Switches clicked here whose change is still being saved: a double click counts once, and only what is shown can be flipped. @type {string[]} */
+  let pending = [];
   $effect(() => {
-    if (!busy) wanted = {};
+    if (!busy) pending = [];
   });
 
   /** @param {string} permission @param {boolean} on as shown */
   function flip(permission, on) {
-    if (!busy) wanted = {};
-    wanted[permission] = !(wanted[permission] ?? on);
-    onchange(permission, wanted[permission]);
+    if (!busy) pending = [];
+    if (pending.includes(permission)) return;
+    pending.push(permission);
+    onchange(permission, !on);
   }
 </script>
 
